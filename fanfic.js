@@ -243,21 +243,36 @@
         busy = false; render();
     }
 
-    // ---------- 作品库 ----------
+    // ---------- 作品库（书架视图 by fanfic-shelf.js，这里保留 fallback 列表） ----------
     function renderLib(body, bar) {
-        bar.innerHTML = ''; const lib = jget(LIB, []);
-        if (!lib.length) { body.innerHTML = tabsHtml() + '<div class="xa-empty">还没有收藏的作品<br>生成后点「收藏」就会出现在这里<br>（没收藏的也能在「生成记录」里找到）</div>'; bindTabs(body); body.onclick = null; return; }
-        body.innerHTML = tabsHtml() + lib.map(o => '<div class="ff-lib" data-id="' + o.id + '"><div class="l"><b>《' + esc(o.title) + '》</b><span>' + esc(o.charName) + ' · ' + wc(o.text) + ' 字 · ' + new Date(o.ts).toLocaleDateString() + '</span></div><button class="hdr-btn" data-del="' + o.id + '">删除</button></div>').join('');
+        bar.innerHTML = '';
+        const lib = jget(LIB, []);
+        // 优先让 fanfic-shelf.js 接管渲染（它会在 body 内插入 .ffsh-wrap）
+        // 若书架模块已加载，直接委托；否则降级到列表
+        body.innerHTML = tabsHtml();
         bindTabs(body);
-        body.onclick = async (e) => {
-            if (e.target.closest('[data-tab]')) return;
-            const d = e.target.closest('[data-del]');
-            if (d) { if (!(await uiConfirm('删除这篇作品吗？'))) return; jset(LIB, jget(LIB, []).filter(x => x.id !== d.dataset.del)); render(); return; }
-            const r = e.target.closest('.ff-lib'); if (!r) return; const o = jget(LIB, []).find(x => x.id === r.dataset.id); if (!o) return;
-            cur = Object.assign({}, o); view = 'make'; render();
-        };
+        const shelfMount = document.createElement('div');
+        shelfMount.id = 'ffShelfMount';
+        body.appendChild(shelfMount);
+        // 触发书架渲染事件
+        document.dispatchEvent(new CustomEvent('ffshelf:render', { detail: { mount: shelfMount } }));
+        // 若书架模块未渲染（3帧后仍空），降级
+        setTimeout(() => {
+            if (!shelfMount.firstChild) {
+                if (!lib.length) { shelfMount.innerHTML = '<div class="xa-empty">还没有收藏的作品<br>生成后点「收藏」就会出现在这里</div>'; return; }
+                shelfMount.innerHTML = lib.map(o => '<div class="ff-lib" data-id="' + o.id + '"><div class="l"><b>《' + esc(o.title) + '》</b><span>' + esc(o.charName) + ' · ' + wc(o.text) + ' 字 · ' + new Date(o.ts).toLocaleDateString() + '</span></div></div>').join('');
+                shelfMount.onclick = (e) => { const r = e.target.closest('.ff-lib'); if (!r) return; const o = lib.find(x => x.id === r.dataset.id); if (!o) return; cur = Object.assign({}, o); view = 'make'; render(); };
+            }
+        }, 100);
+    }
+
+    // 暴露 openBook 给 fanfic-shelf.js 调用
+    function openBook(o) {
+        cur = Object.assign({}, o, { saved: jget(LIB, []).some(z => z.id === o.id) });
+        view = 'make';
+        render();
     }
 
     ensure();
-    window.FANFIC = { state: () => st };
+    window.FANFIC = { state: () => st, openBook };
 })();
