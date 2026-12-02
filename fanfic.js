@@ -219,11 +219,14 @@
     function renderOut(body, bar) {
         const meta = cur.charName + ' · 约 ' + wc(cur.text) + ' 字' + (cur.chapters > 1 ? ' · ' + cur.chapters + ' 章' : '') + (cur.saved ? ' · 已收藏' : '');
         const page = window.FFSKIN ? FFSKIN.reader(cur, meta) : '<div class="ff-out"><h3>《' + esc(cur.title) + '》</h3>' + esc(cur.text) + '</div><div class="xa-title" style="text-align:center">' + esc(meta) + '</div>';
-        body.innerHTML = tabsHtml() + page +
+        const nch = window.FFSKIN ? Math.max(FFSKIN.chapters(cur.text).length, 1) : 1;
+        const tools = window.FFSKIN ? '<div class="ffr-tools"><button id="ffToc">目录</button><span>共 ' + nch + ' 章 · 约 ' + wc(cur.text) + ' 字</span></div>' : '';
+        body.innerHTML = tabsHtml() + tools + page +
             '<div class="xa-btns" style="flex-wrap:wrap"><button id="ffCont">续写下一章</button><button id="ffRev">按意见修改</button><button id="ffAgain">重新生成</button></div><div class="xa-btns"><button id="ffCopy">复制全文</button><button id="ffEdit">手动编辑</button><button id="ffSave" class="pri">' + (cur.saved ? '取消收藏' : '收藏') + '</button></div><div class="xa-btns"><button id="ffBack">返回修改选项</button></div>';
         if (window.FFSKIN) FFSKIN.mount(body, cur.id);
         bar.innerHTML = ''; bindTabs(body);
         $('ffBack').onclick = () => { cur = null; render(); };
+        if ($('ffToc')) $('ffToc').onclick = () => FFSKIN.toc(cur);
         $('ffCopy').onclick = () => { copyText('《' + cur.title + '》\n\n' + cur.text); uiAlert('已复制', 1200); };
         $('ffSave').onclick = () => { cur.saved = !cur.saved; const lib = jget(LIB, []).filter(x => x.id !== cur.id); if (cur.saved) lib.unshift(strip(cur)); jset(LIB, lib); pushHist(cur); render(); };
         $('ffAgain').onclick = () => { cur = null; generate(); };

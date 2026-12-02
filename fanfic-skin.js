@@ -30,15 +30,16 @@
   var DEF = {
     preset: 'paper', bg: '#f6f5f1', ink: '#3d3b37', sub: '#96928a', line: '#d9d5cc', ac: '#8a8578',
     font: 'serif', fontName: '', size: 16, lh: 2, ls: 0.4, pad: 22, para: 6,
-    indent: true, align: 'left', titleAlign: 'center', divider: 'diamond', frame: 'none',
+    indent: true, align: 'justify', titleAlign: 'center', divider: 'diamond', frame: 'none',
     head: 'none', headImg: '', headH: 150, page: true, css: ''
   };
   var ONE = ['preset', 'bg', 'ink', 'sub', 'line', 'ac'];
 
+  function fixOld(o) { if (o && (o.v || 1) < 2) { delete o.align; o.v = 2; } return o; }
   function load(id) {
-    var s = Object.assign({}, DEF, jget(KEY, {}));
-    if (id) { var b = jget(BK + id, null); if (b) s = Object.assign(s, b); }
-    return s;
+    var s = Object.assign({}, DEF, fixOld(jget(KEY, {})));
+    if (id) { var b = fixOld(jget(BK + id, null)); if (b) s = Object.assign(s, b); }
+    s.v = 2; return s;
   }
   function mine() { return jget('ffSkinMine', []); }
   function hasBook(id) { return !!(id && jget(BK + id, null)); }
@@ -104,17 +105,57 @@
 
   /* ── 阅读页 HTML ── */
   var CH = /^[—\-─]{2,}\s*第\s*(\d+)\s*章\s*(.*?)\s*[—\-─]{2,}$/;
+  var CH2 = /^第\s*[0-9一二三四五六七八九十百零两]+\s*[章节回卷][^。！？!?，,]{0,22}$/;
   var SB = /^[\*＊\-—_·•\s]{3,}$/;
+  /* 把正文拆成：章节标题 / 场景分隔 / 段落；并给每章一个编号，目录和跳转都用它 */
+  function parse(text) {
+    var items = [], chs = [], lines = String(text || '').split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    lines.forEach(function (p) {
+      var m = CH.exec(p), c = null;
+      if (m) c = { chn: '第 ' + m[1] + ' 章', sub: m[2] || '' };
+      else if (CH2.test(p) && p.length <= 26) { var mm = /^(第\s*[0-9一二三四五六七八九十百零两]+\s*[章节回卷])\s*(.*)$/.exec(p); c = { chn: mm[1].replace(/\s+/g, ' '), sub: mm[2] || '' }; }
+      if (c) { c.t = 'ch'; c.k = chs.length; c.len = 0; items.push(c); chs.push(c); }
+      else if (SB.test(p)) items.push({ t: 'sb' });
+      else { items.push({ t: 'p', s: p }); if (chs.length) chs[chs.length - 1].len += p.replace(/\s/g, '').length; }
+    });
+    if (chs.length && items[0].t !== 'ch') {   // 有后续章节时，开头那段补一个「第 1 章」
+      var first = { t: 'ch', chn: '第 1 章', sub: '', k: 0, len: 0 }; chs.forEach(function (c) { c.k++; });
+      var n = 0; items.forEach(function (it) { if (it.t === 'p') n += it.s.replace(/\s/g, '').length; else if (it.t === 'ch') return; });
+      var upto = 0; for (var q = 0; q < items.length; q++) { if (items[q].t === 'ch') break; if (items[q].t === 'p') upto += items[q].s.replace(/\s/g, '').length; }
+      first.len = upto; items.unshift(first); chs.unshift(first);
+    }
+    return { items: items, chs: chs };
+  }
   function reader(o, meta, pv) {
-    var parts = String(o.text || '').split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean), body = '';
-    parts.forEach(function (p) {
-      var m = CH.exec(p);
-      if (m) body += '<div class="ffr-ch"><span class="ffr-chn">第 ' + esc(m[1]) + ' 章</span>' + (m[2] ? '<span class="ffr-cht">' + esc(m[2]) + '</span>' : '') + '<div class="ffr-rule"><i></i></div></div>';
-      else if (SB.test(p)) body += '<div class="ffr-rule ffr-sb"><i></i></div>';
-      else body += '<p class="ffr-p">' + esc(p) + '</p>';
+    var d = parse(o.text), body = '';
+    d.items.forEach(function (it) {
+      if (it.t === 'ch') body += '<div class="ffr-ch"' + (pv ? '' : ' id="ffch-' + it.k + '"') + '><span class="ffr-chn">' + esc(it.chn) + '</span>' + (it.sub ? '<span class="ffr-cht">' + esc(it.sub) + '</span>' : '') + '<div class="ffr-rule"><i></i></div></div>';
+      else if (it.t === 'sb') body += '<div class="ffr-rule ffr-sb"><i></i></div>';
+      else body += '<p class="ffr-p">' + esc(it.s) + '</p>';
     });
     return '<div class="ffr' + (pv ? ' ffr-pv' : '') + '"><div class="ffr-head"></div><div class="ffr-in"><h3 class="ffr-t">《' + esc(o.title || '无题') + '》</h3>'
       + (meta ? '<div class="ffr-meta">' + esc(meta) + '</div>' : '') + '<div class="ffr-rule"><i></i></div><div class="ffr-txt">' + body + '</div></div></div>';
+  }
+  /* 目录：列出每一章，点一下跳过去 */
+  function openToc(o) {
+    var app = $('fanficApp'); if (!app || app.querySelector('.ffs-toc-sheet')) return;
+    var d = parse(o.text), tot = String(o.text || '').replace(/\s/g, '').length;
+    var wrap = document.createElement('div'); wrap.className = 'ffs-sheet ffs-toc-sheet';
+    var rows = d.chs.length ? d.chs.map(function (c) {
+      return '<button class="ffs-toc-row" data-go="' + c.k + '"><span>' + esc(c.chn) + (c.sub ? '　' + esc(c.sub) : '') + '</span><em>' + c.len + ' 字</em></button>';
+    }).join('') : '<button class="ffs-toc-row" data-go="top"><span>全文</span><em>' + tot + ' 字</em></button>';
+    wrap.innerHTML = '<div class="ffs-bg" data-x="1"></div><div class="ffs-panel"><div class="ffs-hd"><span style="width:40px"></span><b>目录</b><button data-x="1">关闭</button></div>'
+      + '<div class="ffs-body"><div class="ffs-toc-title">《' + esc(o.title || '无题') + '》<small>共 ' + Math.max(d.chs.length, 1) + ' 章 · ' + tot + ' 字</small></div>'
+      + '<button class="ffs-toc-row" data-go="top"><span>书名页</span><em></em></button>' + rows + '</div></div>';
+    app.appendChild(wrap);
+    wrap.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-x],[data-go]'); if (!t) return;
+      var g = t.dataset.go; wrap.remove(); if (!g) return;
+      var body = $('ffBody'), el = g === 'top' ? null : $('ffch-' + g);
+      if (!el) { if (body) body.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      var r = el.getBoundingClientRect(), br = body.getBoundingClientRect();
+      body.scrollTo({ top: body.scrollTop + r.top - br.top - 12, behavior: 'smooth' });
+    });
   }
   function mount(root, id) { if (!root) return; applyPage(id); root.querySelectorAll('.ffr').forEach(function (el) { applyTo(el, load(id), id); }); }
 
@@ -171,7 +212,7 @@
         + (sk.font === 'custom' ? '<input type="text" class="ffs-in" data-txt="fontName" value="' + esc(sk.fontName) + '" placeholder="字体名，比如在字体里导入过的名字">' : '')
         + slider('size', '字号', 13, 26, 1) + slider('lh', '行距', 1.4, 3, 0.1) + slider('ls', '字间距', 0, 4, 0.1) + slider('pad', '左右边距', 8, 40, 1) + slider('para', '段间距', 0, 28, 1));
       h += section('排版', '<h5>首行缩进</h5>' + chips('indent', [['true', '缩进两格'], ['false', '不缩进']])
-        + '<h5>正文对齐</h5>' + chips('align', [['left', '靠左'], ['justify', '两端对齐']])
+        + '<h5>正文对齐</h5>' + chips('align', [['justify', '两端对齐（小说排版）'], ['left', '靠左']])
         + '<h5>标题位置</h5>' + chips('titleAlign', [['center', '居中'], ['left', '靠左']]));
       h += section('线条', '<h5>分隔线</h5>' + chips('divider', [['diamond', '线加小菱形'], ['line', '细线'], ['double', '双线'], ['dash', '虚线'], ['dot', '点线'], ['none', '无']])
         + '<h5>页面边框</h5>' + chips('frame', [['none', '无'], ['line', '内细框'], ['double', '内双线框']]));
@@ -259,7 +300,7 @@
   /* ══════ 样式 ══════ */
   var css = '\n'
     /* 阅读页 */
-    + '.ffr{position:relative;overflow:hidden;background:var(--ffs-bg,#f6f5f1);color:var(--ffs-ink,#3d3b37);border:1px solid var(--ffs-line,#d9d5cc);border-radius:4px;font-size:var(--ffs-size,16px);line-height:var(--ffs-lh,2);letter-spacing:var(--ffs-ls,.4px);font-family:var(--ffs-font,inherit);word-break:break-word}\n'
+    + '.ffr{position:relative;overflow:hidden;background:var(--ffs-bg,#f6f5f1);color:var(--ffs-ink,#3d3b37);border:1px solid var(--ffs-line,#d9d5cc);border-radius:4px;font-size:var(--ffs-size,16px);line-height:var(--ffs-lh,2);letter-spacing:var(--ffs-ls,.4px);font-family:var(--ffs-font,inherit)}\n'
     + 'html.font-all .phone .ffr.ffr-ownfont,html.font-all .phone .ffr.ffr-ownfont *{font-family:var(--ffs-font)!important}\n'
     + '.ffr-head{display:none;height:var(--ffs-headh,150px);background-size:cover;background-position:center;-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}\n'
     + '.ffr-has-head .ffr-head{display:block}\n'
@@ -268,7 +309,7 @@
     + '.ffr-t{margin:0;text-align:center;font-size:1.28em;font-weight:500;letter-spacing:.14em;line-height:1.5;color:var(--ffs-ink)}\n'
     + '.ffr-meta{margin-top:6px;text-align:center;font-size:.72em;line-height:1.6;color:var(--ffs-sub);letter-spacing:.08em}\n'
     + '.ffr-ta-left .ffr-t,.ffr-ta-left .ffr-meta{text-align:left}\n'
-    + '.ffr-p{margin:0 0 var(--ffs-para,6px);text-align:var(--ffs-align,left);color:var(--ffs-ink)}\n'
+    + '.ffr-p{margin:0 0 var(--ffs-para,6px);width:auto;max-width:none;box-sizing:border-box;text-align:var(--ffs-align,justify);text-justify:inter-character;text-align-last:left;line-break:strict;word-break:normal;overflow-wrap:anywhere;hyphens:none;color:var(--ffs-ink)}\n'
     + '.ffr-ind .ffr-p{text-indent:2em}\n'
     + '.ffr-rule{display:flex;align-items:center;gap:10px;width:132px;margin:14px auto 18px}\n'
     + '.ffr-rule:before,.ffr-rule:after{content:"";flex:1;height:0;border-top:1px solid var(--ffs-line)}\n'
@@ -337,6 +378,13 @@
     + '.ffs-sl input{width:100%;accent-color:var(--theme-color);margin:4px 0 0}\n'
     + '.ffs-in{width:100%;box-sizing:border-box;margin-top:6px;border:1px solid var(--border-color);background:transparent;color:var(--text-main);border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;outline:none}\n'
     + '.ffs-warn{color:#a8645f!important}\n'
+    + '.ffr-tools{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px;font-size:12px;color:var(--text-sub)}\n'
+    + '.ffr-tools button{border:1px solid var(--border-color);background:transparent;color:var(--text-main);border-radius:4px;padding:5px 14px;font-size:13px;cursor:pointer}\n'
+    + '.ffs-toc-title{padding:4px 2px 12px;font-size:16px;letter-spacing:.1em;color:var(--text-main)}\n'
+    + '.ffs-toc-title small{display:block;margin-top:4px;font-size:12px;color:var(--text-sub);letter-spacing:0}\n'
+    + '.ffs-toc-row{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;text-align:left;border:0;border-bottom:1px solid var(--border-color);background:transparent;color:var(--text-main);padding:13px 2px;font-size:14px;cursor:pointer}\n'
+    + '.ffs-toc-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n'
+    + '.ffs-toc-row em{font-style:normal;font-size:12px;color:var(--text-sub)}\n'
     /* 续写面板（在 fanfic.js 里用） */
     + '.ffc-sheet{position:absolute;inset:0;z-index:80;display:flex;flex-direction:column;justify-content:flex-end}\n'
     + '.ffc-panel{position:relative;display:flex;flex-direction:column;max-height:92%;min-height:55%;background:var(--bg-color);color:var(--text-main);border-top:1px solid var(--border-color);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom,0)}\n'
@@ -348,5 +396,5 @@
     + '.ffc-body .ff-sec textarea{min-height:90px}\n';
   var el = document.createElement('style'); el.textContent = css; document.head.appendChild(el);
 
-  window.FFSKIN = { reader: reader, mount: mount, applyPage: applyPage, open: openSheet, effective: load };
+  window.FFSKIN = { toc: openToc, chapters: function (t) { return parse(t).chs; }, reader: reader, mount: mount, applyPage: applyPage, open: openSheet, effective: load };
 })();
