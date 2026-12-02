@@ -81,7 +81,7 @@
     st.setProperty('--ffs-indent', s.indentN + 'em'); st.setProperty('--ffs-tsize', s.tSize + 'em');
     st.setProperty('--ffs-tls', s.tLs + 'em'); st.setProperty('--ffs-tw', s.tW);
     st.setProperty('--ffs-chsize', s.chSize + 'em'); st.setProperty('--ffs-tc', s.tc || s.ink);
-    el.classList.toggle('ffr-glass', ca < 1);
+    el.classList.toggle('ffr-glass', ca < 1 && ca > 0);
     var f = fontCss(s); if (f) st.setProperty('--ffs-font', f); else st.removeProperty('--ffs-font');
     el.classList.toggle('ffr-ownfont', !!f);
     el.classList.toggle('ffr-ind', !!s.indent);
@@ -277,7 +277,8 @@
         + '<h5>标题粗细</h5>' + chips('tW', [['400', '细'], ['500', '常规'], ['700', '粗']])
         + '<div class="ffs-cols"><label class="ffs-cp"><input type="color" data-col="tc" value="' + (sk.tc || sk.ink) + '"><span>标题颜色</span></label></div>'
         + (sk.tc ? '<div class="xa-btns"><button data-tcreset="1">标题颜色跟随正文</button></div>' : ''));
-      h += section('阅读卡片', slider('cardOp', '卡片底色浓度（%）', 0, 100, 1) + slider('radius', '卡片圆角', 0, 28, 1), '有背景图时，把浓度调低，图片就能透过卡片露出来。');
+      h += section('阅读卡片', '<h5>卡片底色</h5>' + chips('cardOp', [['0', '透明（直接露出壁纸）'], ['45', '磨砂半透明'], ['100', '不透明']])
+        + slider('cardOp', '卡片底色浓度（%）', 0, 100, 1) + slider('radius', '卡片圆角', 0, 28, 1), '手机壁纸或上面的背景图想透到阅读页，就选「透明」或「磨砂半透明」。字看不清就调高浓度。');
       h += section('线条', '<h5>分隔线</h5>' + chips('divider', [['diamond', '线加小菱形'], ['line', '细线'], ['double', '双线'], ['dash', '虚线'], ['dot', '点线'], ['none', '无']])
         + '<h5>页面边框</h5>' + chips('frame', [['none', '无'], ['line', '内细框'], ['double', '内双线框']]));
       h += section('顶部图片', chips('head', [['none', '不用'], ['img', '自己的图片'], ['cover', '用这本书的封面']])
