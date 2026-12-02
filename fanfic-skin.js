@@ -31,7 +31,9 @@
     preset: 'paper', bg: '#f6f5f1', ink: '#3d3b37', sub: '#96928a', line: '#d9d5cc', ac: '#8a8578',
     font: 'serif', fontName: '', size: 16, lh: 2, ls: 0.4, pad: 22, para: 6,
     indent: true, align: 'justify', titleAlign: 'center', divider: 'diamond', frame: 'none',
-    head: 'none', headImg: '', headH: 150, page: true, css: ''
+    head: 'none', headImg: '', headH: 150, page: true, css: '',
+    bgImg: '', bgSize: 'cover', bgPos: 'center', bgOp: 1, bgBlur: 0, bgVeil: 30,
+    cardOp: 100, radius: 4, weight: 400, indentN: 2, tSize: 1.28, tLs: 0.14, tW: 500, chSize: 1.05, tc: ''
   };
   var ONE = ['preset', 'bg', 'ink', 'sub', 'line', 'ac'];
 
@@ -73,6 +75,13 @@
     st.setProperty('--ffs-pad', s.pad + 'px'); st.setProperty('--ffs-para', s.para + 'px');
     st.setProperty('--ffs-align', s.align === 'justify' ? 'justify' : 'left');
     st.setProperty('--ffs-headh', s.headH + 'px');
+    var ca = (s.cardOp == null ? 100 : s.cardOp) / 100, bc = rgb(s.bg);
+    st.setProperty('--ffs-card', ca >= 1 ? s.bg : 'rgba(' + bc.map(Math.round).join(',') + ',' + ca + ')');
+    st.setProperty('--ffs-radius', s.radius + 'px'); st.setProperty('--ffs-weight', s.weight);
+    st.setProperty('--ffs-indent', s.indentN + 'em'); st.setProperty('--ffs-tsize', s.tSize + 'em');
+    st.setProperty('--ffs-tls', s.tLs + 'em'); st.setProperty('--ffs-tw', s.tW);
+    st.setProperty('--ffs-chsize', s.chSize + 'em'); st.setProperty('--ffs-tc', s.tc || s.ink);
+    el.classList.toggle('ffr-glass', ca < 1);
     var f = fontCss(s); if (f) st.setProperty('--ffs-font', f); else st.removeProperty('--ffs-font');
     el.classList.toggle('ffr-ownfont', !!f);
     el.classList.toggle('ffr-ind', !!s.indent);
@@ -84,12 +93,31 @@
 
   /* ── 整页：把同人文所有页面换成同一套配色（可在外观里关掉） ── */
   var PAGE_VARS = ['--bg-color', '--card-bg', '--text-main', '--text-sub', '--border-color', '--theme-color', '--theme-dark', '--on-accent', '--accent-soft'];
+  /* 背景图：固定在屏幕后面，文字在上面滚动；L 里是「图片层 + 底色遮罩层」 */
+  function bgStyle(L, s) {
+    var im = L.firstChild, vl = L.lastChild, tile = s.bgSize === 'tile';
+    im.style.backgroundImage = 'url("' + String(s.bgImg).replace(/"/g, '%22') + '")';
+    im.style.backgroundSize = tile ? 'auto' : (s.bgSize === 'contain' ? 'contain' : 'cover');
+    im.style.backgroundRepeat = tile ? 'repeat' : 'no-repeat';
+    im.style.backgroundPosition = 'center ' + (s.bgPos === 'top' ? 'top' : s.bgPos === 'bottom' ? 'bottom' : 'center');
+    im.style.opacity = s.bgOp; im.style.filter = s.bgBlur ? 'blur(' + s.bgBlur + 'px)' : '';
+    vl.style.background = s.bg; vl.style.opacity = s.bgVeil / 100;
+  }
+  function bgLayer(app, s, reading) {
+    var L = $('ffsBg'), on = !!s.bgImg && (!!s.page || !!reading);
+    /* 用 data 属性而不是 class：fanfic.js 会监听 class 变化并重绘，用 class 会让阅读页在换背景时跳回顶部 */
+    if (on) app.setAttribute('data-ffsbg', '1'); else app.removeAttribute('data-ffsbg');
+    if (!on) { if (L) L.remove(); return; }
+    if (!L) { L = document.createElement('div'); L.id = 'ffsBg'; L.innerHTML = '<i class="ffsb-img"></i><i class="ffsb-veil"></i>'; app.insertBefore(L, app.firstChild); }
+    bgStyle(L, s);
+  }
   function applyPage(id, over) {
     var app = $('fanficApp'); if (!app) return;
     var s = over || load(id), u = $('ffsUserCss');
     if (!u) { u = document.createElement('style'); u.id = 'ffsUserCss'; document.head.appendChild(u); }
     u.textContent = s.css || '';
     app.classList.toggle('ffs-on', !!s.page);
+    bgLayer(app, s, !!id);
     if (!s.page) { PAGE_VARS.forEach(function (k) { app.style.removeProperty(k); }); ['--ffs-bg', '--ffs-ink', '--ffs-sub', '--ffs-line', '--ffs-ac'].forEach(function (k) { app.style.removeProperty(k); }); return; }
     var dark = lum(s.bg) < 0.5, card = dark ? mix(s.bg, '#ffffff', 0.05) : mix(s.bg, '#ffffff', 0.55);
     var on = lum(s.ac) > 0.62 ? '#1d1f22' : '#ffffff';
@@ -151,11 +179,29 @@
     wrap.addEventListener('click', function (e) {
       var t = e.target.closest('[data-x],[data-go]'); if (!t) return;
       var g = t.dataset.go; wrap.remove(); if (!g) return;
-      var body = $('ffBody'), el = g === 'top' ? null : $('ffch-' + g);
-      if (!el) { if (body) body.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-      var r = el.getBoundingClientRect(), br = body.getBoundingClientRect();
-      body.scrollTo({ top: body.scrollTop + r.top - br.top - 12, behavior: 'smooth' });
+      jump(g);
     });
+  }
+  /* 跳到某一章（g 为章节序号，或 'top'）；instant=true 时不做滚动动画 */
+  function jump(g, instant) {
+    var body = $('ffBody'); if (!body) return;
+    var el = (g == null || g === 'top') ? null : $('ffch-' + g), bh = instant ? 'auto' : 'smooth';
+    if (!el) { body.scrollTo({ top: 0, behavior: bh }); return; }
+    var r = el.getBoundingClientRect(), br = body.getBoundingClientRect();
+    body.scrollTo({ top: body.scrollTop + r.top - br.top - 12, behavior: bh });
+  }
+  /* 目录页：点开一本书先看到这个（封面 + 书名 + 每一章），再点章节进入阅读页 */
+  function tocPage(o, opt) {
+    opt = opt || {};
+    var d = parse(o.text), tot = String(o.text || '').replace(/\s/g, '').length, n = Math.max(d.chs.length, 1);
+    var last = opt.last && opt.last.r > 0.01 ? Math.min(99, Math.round(opt.last.r * 100)) : 0;
+    var rows = d.chs.length ? d.chs.map(function (c) {
+      return '<button class="ffs-toc-row" data-go="' + c.k + '"><span>' + esc(c.chn) + (c.sub ? '　' + esc(c.sub) : '') + '</span><em>' + c.len + ' 字</em></button>';
+    }).join('') : '<button class="ffs-toc-row" data-go="top"><span>全文</span><em>' + tot + ' 字</em></button>';
+    return '<div class="ffs-tp"><div class="ffs-tp-top"><div class="ffs-tp-cover">' + (opt.cover || '') + '</div><div class="ffs-tp-info">'
+      + '<h3>《' + esc(o.title || '无题') + '》</h3><div class="ffs-tp-meta">' + (o.charName ? esc(o.charName) + '<br>' : '') + '共 ' + n + ' 章 · 约 ' + tot + ' 字</div>'
+      + '<div class="ffs-tp-btns">' + (last ? '<button class="ffs-tp-pri" data-cont="1">继续阅读 · ' + last + '%</button><button data-start="1">从头开始</button>' : '<button class="ffs-tp-pri" data-start="1">开始阅读</button>') + '</div></div></div>'
+      + '<div class="ffs-tp-h">目录<small>点一章直接去读</small></div>' + rows + '</div>';
   }
   function mount(root, id) { if (!root) return; applyPage(id); root.querySelectorAll('.ffr').forEach(function (el) { applyTo(el, load(id), id); }); }
 
@@ -172,18 +218,26 @@
     function persist() { jset(target(), sk); }
     function commit() {
       clearTimeout(timer); persist();
-      var pv = $('ffsPrev'); if (pv) applyTo(pv.firstChild, sk, bookId);
+      applyPrev();
       applyAll(bookId, sk);
     }
     function commitSoft() {
       clearTimeout(timer);
-      var pv = $('ffsPrev'); if (pv) applyTo(pv.firstChild, sk, bookId);
+      applyPrev();
       applyAll(bookId, sk);
       timer = setTimeout(persist, 250);
     }
 
     var wrap = document.createElement('div'); wrap.id = 'ffsSheet'; wrap.className = 'ffs-sheet'; app.appendChild(wrap);
 
+    function applyPrev() {
+      var box = $('ffsPrev'); if (!box) return;
+      applyTo(box.firstChild, sk, bookId);
+      var L = box.querySelector('.ffs-pvbg');
+      if (!sk.bgImg) { if (L) L.remove(); return; }
+      if (!L) { L = document.createElement('div'); L.className = 'ffs-pvbg'; L.innerHTML = '<i class="ffsb-img"></i><i class="ffsb-veil"></i>'; box.insertBefore(L, box.firstChild); }
+      bgStyle(L, sk);
+    }
     function chips(key, list) {
       return '<div class="xa-chips">' + list.map(function (x) { return '<button data-set="' + key + '" data-v="' + x[0] + '" class="' + (String(key === 'scope' ? scope : sk[key]) === String(x[0]) ? 'on' : '') + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
     }
@@ -208,12 +262,22 @@
         + '<button data-pre="custom" class="ffs-pre' + (sk.preset === 'custom' ? ' on' : '') + '">自定义</button></div>'
         + (showCols ? '<div class="ffs-cols">' + colorBox('bg', '背景') + colorBox('ink', '正文') + colorBox('sub', '次要字') + colorBox('line', '线条') + colorBox('ac', '强调') + '</div>'
           + '<div class="xa-btns"><button data-savemine="1">存为我的配色</button>' + (isMine ? '<button data-delmine="1" class="dan">删除这个配色</button>' : '') + '</div>' : ''), showCols ? '' : '选「自定义」可以自己调每一个颜色。');
+      h += section('背景图', '<div class="xa-btns"><button data-pickbg="1">' + (sk.bgImg ? '更换背景图' : '上传背景图') + '</button>' + (sk.bgImg ? '<button data-rmbg="1" class="dan">移除</button>' : '') + '</div><input type="file" id="ffsBgFile" accept="image/*" style="display:none">'
+        + (sk.bgImg ? '<h5>铺法</h5>' + chips('bgSize', [['cover', '铺满'], ['contain', '完整显示'], ['tile', '平铺']])
+          + '<h5>位置</h5>' + chips('bgPos', [['top', '靠上'], ['center', '居中'], ['bottom', '靠下']])
+          + slider('bgOp', '图片浓度', 0.1, 1, 0.05) + slider('bgBlur', '模糊', 0, 20, 1) + slider('bgVeil', '底色遮罩（让字更清楚）', 0, 90, 1) : ''),
+        '背景图固定在屏幕上，文字在上面滚动。「整页风格」关掉时只在阅读页显示。字看不清就把遮罩调高，或在下面「阅读卡片」里提高卡片底色浓度。');
       h += section('字体', chips('font', Object.keys(FONTS).map(function (k) { return [k, FONTS[k][0]]; }))
         + (sk.font === 'custom' ? '<input type="text" class="ffs-in" data-txt="fontName" value="' + esc(sk.fontName) + '" placeholder="字体名，比如在字体里导入过的名字">' : '')
-        + slider('size', '字号', 13, 26, 1) + slider('lh', '行距', 1.4, 3, 0.1) + slider('ls', '字间距', 0, 4, 0.1) + slider('pad', '左右边距', 8, 40, 1) + slider('para', '段间距', 0, 28, 1));
-      h += section('排版', '<h5>首行缩进</h5>' + chips('indent', [['true', '缩进两格'], ['false', '不缩进']])
+        + slider('size', '字号', 13, 26, 1) + slider('lh', '行距', 1.4, 3, 0.1) + slider('ls', '字间距', 0, 4, 0.1) + slider('pad', '左右边距', 8, 40, 1) + slider('para', '段间距', 0, 28, 1) + slider('weight', '字重（粗细）', 300, 700, 100));
+      h += section('排版', '<h5>首行缩进</h5>' + chips('indent', [['true', '缩进'], ['false', '不缩进']]) + (sk.indent ? slider('indentN', '缩进距离（字）', 0, 4, 0.5) : '')
         + '<h5>正文对齐</h5>' + chips('align', [['justify', '两端对齐（小说排版）'], ['left', '靠左']])
         + '<h5>标题位置</h5>' + chips('titleAlign', [['center', '居中'], ['left', '靠左']]));
+      h += section('标题', slider('tSize', '书名大小', 1, 2, 0.02) + slider('tLs', '书名字距', 0, 0.5, 0.02) + slider('chSize', '章节标题大小', 0.9, 1.6, 0.05)
+        + '<h5>标题粗细</h5>' + chips('tW', [['400', '细'], ['500', '常规'], ['700', '粗']])
+        + '<div class="ffs-cols"><label class="ffs-cp"><input type="color" data-col="tc" value="' + (sk.tc || sk.ink) + '"><span>标题颜色</span></label></div>'
+        + (sk.tc ? '<div class="xa-btns"><button data-tcreset="1">标题颜色跟随正文</button></div>' : ''));
+      h += section('阅读卡片', slider('cardOp', '卡片底色浓度（%）', 0, 100, 1) + slider('radius', '卡片圆角', 0, 28, 1), '有背景图时，把浓度调低，图片就能透过卡片露出来。');
       h += section('线条', '<h5>分隔线</h5>' + chips('divider', [['diamond', '线加小菱形'], ['line', '细线'], ['double', '双线'], ['dash', '虚线'], ['dot', '点线'], ['none', '无']])
         + '<h5>页面边框</h5>' + chips('frame', [['none', '无'], ['line', '内细框'], ['double', '内双线框']]));
       h += section('顶部图片', chips('head', [['none', '不用'], ['img', '自己的图片'], ['cover', '用这本书的封面']])
@@ -225,19 +289,22 @@
       h += '<div class="xa-btns"><button data-exp="1">复制样式代码</button><button data-imp="1">粘贴导入样式</button></div></div></div>';
       wrap.innerHTML = h;
       var b = wrap.querySelector('.ffs-body'); if (b) b.scrollTop = top;
-      var pv = $('ffsPrev'); if (pv) applyTo(pv.firstChild, sk, bookId);
+      applyPrev();
     }
     draw();
 
     function close() { clearTimeout(timer); persist(); wrap.remove(); applyAll(bookId, sk); if (typeof onChange === 'function') onChange(); }
-    function compress(file, cb) {
+    function compress(file, cb, big) {
       var r = new FileReader();
       r.onload = function (ev) {
         var im = new Image();
+        im.onerror = function () { try { uiAlert('这张图读不出来，换一张试试'); } catch (_) { } };
         im.onload = function () {
-          var mw = 1000, k = Math.min(mw / im.width, 1), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-          var d = c.toDataURL('image/jpeg', 0.78); if (d.length > 260000) d = c.toDataURL('image/jpeg', 0.6);
+          var cap = big ? 700000 : 260000, k = big ? Math.min(1600 / Math.max(im.width, im.height), 1) : Math.min(1000 / im.width, 1);
+          var c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+          var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+          var d = c.toDataURL('image/jpeg', big ? 0.8 : 0.78); if (d.length > cap) d = c.toDataURL('image/jpeg', big ? 0.62 : 0.6);
+          if (big && d.length > cap) { var c2 = document.createElement('canvas'); c2.width = Math.round(c.width * 0.7); c2.height = Math.round(c.height * 0.7); c2.getContext('2d').drawImage(c, 0, 0, c2.width, c2.height); d = c2.toDataURL('image/jpeg', 0.6); }
           cb(d);
         };
         im.src = ev.target.result;
@@ -278,39 +345,43 @@
       }
       if (t.closest('[data-pick]')) { var f = $('ffsFile'); if (f) f.click(); return; }
       if (t.closest('[data-rmimg]')) { sk.headImg = ''; sk.head = 'none'; commit(); draw(); return; }
-      if (t.closest('[data-exp]')) { var j = JSON.stringify(Object.assign({}, sk, { headImg: '' })); try { copyText(j); uiAlert('已复制（不含图片）', 1400); } catch (_) { uiPrompt('长按复制下面的样式代码：', j); } return; }
+      if (t.closest('[data-pickbg]')) { var bf = $('ffsBgFile'); if (bf) bf.click(); return; }
+      if (t.closest('[data-rmbg]')) { sk.bgImg = ''; commit(); draw(); return; }
+      if (t.closest('[data-tcreset]')) { sk.tc = ''; commit(); draw(); return; }
+      if (t.closest('[data-exp]')) { var j = JSON.stringify(Object.assign({}, sk, { headImg: '', bgImg: '' })); try { copyText(j); uiAlert('已复制（不含图片）', 1400); } catch (_) { uiPrompt('长按复制下面的样式代码：', j); } return; }
       if (t.closest('[data-imp]')) {
         var raw = await uiPrompt('粘贴样式代码：', '', { multiline: true }); if (!raw) return;
-        try { var o = JSON.parse(raw); if (!o || typeof o !== 'object') throw 0; var keepImg = sk.headImg; sk = Object.assign({}, DEF, o, { headImg: keepImg }); commit(); draw(); uiAlert('已导入', 1200); } catch (_) { uiAlert('这段代码读不出来，检查一下是不是完整复制了'); }
+        try { var o = JSON.parse(raw); if (!o || typeof o !== 'object') throw 0; var keepImg = sk.headImg, keepBg = sk.bgImg; sk = Object.assign({}, DEF, o, { headImg: keepImg, bgImg: keepBg }); commit(); draw(); uiAlert('已导入', 1200); } catch (_) { uiAlert('这段代码读不出来，检查一下是不是完整复制了'); }
       }
     });
     wrap.addEventListener('input', function (e) {
       var t = e.target, k;
       if ((k = t.dataset.sl)) { sk[k] = +t.value; var lab = $('ffsv_' + k); if (lab) lab.textContent = t.value; commitSoft(); return; }
-      if ((k = t.dataset.col)) { sk[k] = t.value; sk.preset = 'custom'; commitSoft(); return; }
+      if ((k = t.dataset.col)) { sk[k] = t.value; if (k !== 'tc') sk.preset = 'custom'; commitSoft(); return; }
       if ((k = t.dataset.txt)) { sk[k] = t.value; commitSoft(); return; }
       if (t.id === 'ffsCss') { sk.css = t.value; commitSoft(); }
     });
     wrap.addEventListener('change', function (e) {
       var t = e.target;
       if (t.id === 'ffsFile' && t.files && t.files[0]) { compress(t.files[0], function (d) { sk.headImg = d; sk.head = 'img'; commit(); draw(); }); }
+      if (t.id === 'ffsBgFile' && t.files && t.files[0]) { compress(t.files[0], function (d) { sk.bgImg = d; commit(); draw(); }, true); }
     });
   }
 
   /* ══════ 样式 ══════ */
   var css = '\n'
     /* 阅读页 */
-    + '.ffr{position:relative;overflow:hidden;background:var(--ffs-bg,#f6f5f1);color:var(--ffs-ink,#3d3b37);border:1px solid var(--ffs-line,#d9d5cc);border-radius:4px;font-size:var(--ffs-size,16px);line-height:var(--ffs-lh,2);letter-spacing:var(--ffs-ls,.4px);font-family:var(--ffs-font,inherit)}\n'
+    + '.ffr{position:relative;overflow:hidden;background:var(--ffs-card,var(--ffs-bg,#f6f5f1));color:var(--ffs-ink,#3d3b37);border:1px solid var(--ffs-line,#d9d5cc);border-radius:var(--ffs-radius,4px);font-weight:var(--ffs-weight,400);font-size:var(--ffs-size,16px);line-height:var(--ffs-lh,2);letter-spacing:var(--ffs-ls,.4px);font-family:var(--ffs-font,inherit)}\n'
     + 'html.font-all .phone .ffr.ffr-ownfont,html.font-all .phone .ffr.ffr-ownfont *{font-family:var(--ffs-font)!important}\n'
     + '.ffr-head{display:none;height:var(--ffs-headh,150px);background-size:cover;background-position:center;-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}\n'
     + '.ffr-has-head .ffr-head{display:block}\n'
     + '.ffr-in{padding:calc(var(--ffs-pad,22px)*.9) var(--ffs-pad,22px) calc(var(--ffs-pad,22px)*1.2)}\n'
     + '.ffr-has-head .ffr-in{padding-top:2px}\n'
-    + '.ffr-t{margin:0;text-align:center;font-size:1.28em;font-weight:500;letter-spacing:.14em;line-height:1.5;color:var(--ffs-ink)}\n'
+    + '.ffr-t{margin:0;text-align:center;font-size:var(--ffs-tsize,1.28em);font-weight:var(--ffs-tw,500);letter-spacing:var(--ffs-tls,.14em);line-height:1.5;color:var(--ffs-tc,var(--ffs-ink))}\n'
     + '.ffr-meta{margin-top:6px;text-align:center;font-size:.72em;line-height:1.6;color:var(--ffs-sub);letter-spacing:.08em}\n'
     + '.ffr-ta-left .ffr-t,.ffr-ta-left .ffr-meta{text-align:left}\n'
     + '.ffr-p{margin:0 0 var(--ffs-para,6px);width:auto;max-width:none;box-sizing:border-box;text-align:var(--ffs-align,justify);text-justify:inter-character;text-align-last:left;line-break:strict;word-break:normal;overflow-wrap:anywhere;hyphens:none;color:var(--ffs-ink)}\n'
-    + '.ffr-ind .ffr-p{text-indent:2em}\n'
+    + '.ffr-ind .ffr-p{text-indent:var(--ffs-indent,2em)}\n'
     + '.ffr-rule{display:flex;align-items:center;gap:10px;width:132px;margin:14px auto 18px}\n'
     + '.ffr-rule:before,.ffr-rule:after{content:"";flex:1;height:0;border-top:1px solid var(--ffs-line)}\n'
     + '.ffr-rule i{flex:none;width:5px;height:5px;border:1px solid var(--ffs-sub);transform:rotate(45deg)}\n'
@@ -323,7 +394,7 @@
     + '.ffr-sb{width:64px;margin:1.4em auto}\n'
     + '.ffr-ch{margin:2.2em 0 1.2em;text-align:center}\n'
     + '.ffr-ch .ffr-rule{margin:10px auto 0}\n'
-    + '.ffr-chn{display:block;font-size:1.05em;letter-spacing:.2em;color:var(--ffs-ink)}\n'
+    + '.ffr-chn{display:block;font-size:var(--ffs-chsize,1.05em);letter-spacing:.2em;color:var(--ffs-tc,var(--ffs-ink))}\n'
     + '.ffr-cht{display:block;font-size:.8em;margin-top:2px;color:var(--ffs-sub);letter-spacing:.1em}\n'
     + '.ffr-fr-line:after,.ffr-fr-double:after{content:"";position:absolute;inset:8px;border:1px solid var(--ffs-line);pointer-events:none;border-radius:2px}\n'
     + '.ffr-fr-double:after{inset:6px;border:3px double var(--ffs-line)}\n'
@@ -385,6 +456,26 @@
     + '.ffs-toc-row{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;text-align:left;border:0;border-bottom:1px solid var(--border-color);background:transparent;color:var(--text-main);padding:13px 2px;font-size:14px;cursor:pointer}\n'
     + '.ffs-toc-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n'
     + '.ffs-toc-row em{font-style:normal;font-size:12px;color:var(--text-sub)}\n'
+    /* 背景图 */
+    + '#ffsBg{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}\n'
+    + '.ffsb-img,.ffsb-veil{position:absolute;display:block}.ffsb-img{inset:-24px}.ffsb-veil{inset:0}\n'
+    + '.ffs-pvbox{position:relative}.ffs-pvbg{position:absolute;inset:0;overflow:hidden;pointer-events:none}\n'
+    + '.ffr-glass{-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}\n'
+    + '#fanficApp[data-ffsbg] .app-header{background:color-mix(in srgb,var(--ffs-bg,var(--bg-color)) 62%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}\n'
+    + '#fanficApp[data-ffsbg] .ff-bar{background:color-mix(in srgb,var(--bg-color) 70%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}\n'
+    + '#fanficApp[data-ffsbg].ffs-on .ff-sec,#fanficApp[data-ffsbg].ffs-on .ff-lib{background:color-mix(in srgb,var(--ffs-bg) 58%,transparent)}\n'
+    + '#fanficApp[data-ffsbg] .ffr-tools,#fanficApp[data-ffsbg] .ffs-tp{background:color-mix(in srgb,var(--bg-color) 62%,transparent);border-radius:10px;padding:8px 10px}\n'
+    /* 目录页 */
+    + '.ffs-tp-top{display:flex;gap:16px;align-items:flex-end;padding:6px 2px 18px}\n'
+    + '.ffs-tp-cover{flex:none;line-height:0}\n'
+    + '.ffs-tp-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}\n'
+    + '.ffs-tp-info h3{margin:0;font-size:17px;font-weight:500;letter-spacing:.08em;line-height:1.5;color:var(--text-main);word-break:break-all}\n'
+    + '.ffs-tp-meta{font-size:12px;line-height:1.7;color:var(--text-sub)}\n'
+    + '.ffs-tp-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}\n'
+    + '.ffs-tp-btns button{border:1px solid var(--border-color);background:transparent;color:var(--text-main);border-radius:6px;padding:8px 14px;font-size:13px;cursor:pointer}\n'
+    + '.ffs-tp-btns button.ffs-tp-pri{background:var(--theme-color);border-color:var(--theme-color);color:var(--on-accent,#fff)}\n'
+    + '.ffs-tp-h{display:flex;align-items:baseline;justify-content:space-between;padding:10px 2px 6px;border-bottom:1px solid var(--border-color);font-size:14px;letter-spacing:.2em;color:var(--text-main)}\n'
+    + '.ffs-tp-h small{font-size:11px;letter-spacing:0;color:var(--text-sub)}\n'
     /* 续写面板（在 fanfic.js 里用） */
     + '.ffc-sheet{position:absolute;inset:0;z-index:80;display:flex;flex-direction:column;justify-content:flex-end}\n'
     + '.ffc-panel{position:relative;display:flex;flex-direction:column;max-height:92%;min-height:55%;background:var(--bg-color);color:var(--text-main);border-top:1px solid var(--border-color);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom,0)}\n'
@@ -396,5 +487,5 @@
     + '.ffc-body .ff-sec textarea{min-height:90px}\n';
   var el = document.createElement('style'); el.textContent = css; document.head.appendChild(el);
 
-  window.FFSKIN = { toc: openToc, chapters: function (t) { return parse(t).chs; }, reader: reader, mount: mount, applyPage: applyPage, open: openSheet, effective: load };
+  window.FFSKIN = { toc: openToc, tocPage: tocPage, jump: jump, chapters: function (t) { return parse(t).chs; }, reader: reader, mount: mount, applyPage: applyPage, open: openSheet, effective: load };
 })();

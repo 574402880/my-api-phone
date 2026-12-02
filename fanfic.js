@@ -56,6 +56,7 @@
     st.sel = st.sel || {}; st.custom = st.custom || {}; st.txt = st.txt || {};
     const save = () => jset(FORM, st);
     let view = 'make', cur = null, busy = false;
+    let tocId = '', pend = null;   // tocId：从目录页进来的那本书；pend：进入阅读页后要去的位置
 
     // ---------- 注册到桌面 ----------
     try {
@@ -69,9 +70,17 @@
         const el = document.createElement('div'); el.id = 'fanficApp'; el.className = 'app-screen hidden'; el.style.position = 'absolute';
         el.innerHTML = '<div class="app-header"><button id="ffHdrBack">‹ 返回</button><span>同人文</span><button class="hdr-btn" id="ffSkinBtn">外观</button><button class="hdr-btn" id="ffSwitch">作品库</button></div><div class="scroll-area xa-body" id="ffBody"></div><div class="ff-bar" id="ffBar"></div>';
         ($('callScreen') ? $('callScreen').parentElement : document.body).appendChild(el);
-        $('ffHdrBack').onclick = () => { if (cur) { cur = null; view = 'make'; render(); } else if (view !== 'make') { view = 'make'; render(); } else goHome(); };
+        $('ffHdrBack').onclick = () => {
+            if (view === 'toc') { cur = null; tocId = ''; view = 'lib'; render(); }
+            else if (cur && tocId === cur.id) { view = 'toc'; render(); }
+            else if (cur) { cur = null; view = 'make'; render(); }
+            else if (view !== 'make') { view = 'make'; render(); } else goHome();
+        };
         $('ffSkinBtn').onclick = () => { if (window.FFSKIN) FFSKIN.open({ bookId: cur ? cur.id : '', onChange: () => { } }); else uiAlert('外观模块还没加载好，刷新一下再试'); };
-        $('ffSwitch').onclick = () => { view = view === 'make' ? 'hist' : 'make'; if (view !== 'make') cur = null; render(); };
+        $('ffSwitch').onclick = () => {
+            if (view === 'toc') { cur = null; tocId = ''; view = 'lib'; render(); return; }
+            view = view === 'make' ? 'hist' : 'make'; if (view !== 'make') cur = null; render();
+        };
         new MutationObserver(() => { if (!el.classList.contains('hidden')) render(); }).observe(el, { attributes: true, attributeFilter: ['class'] });
     }
 
@@ -97,7 +106,7 @@
             const d = e.target.closest('[data-del]');
             if (d) { if (!(await uiConfirm('删除这条记录吗？'))) return; jset(HIST, jget(HIST, []).filter(x => x.id !== d.dataset.del)); render(); return; }
             const r = e.target.closest('.ff-lib'); if (!r) return; const o = jget(HIST, []).find(x => x.id === r.dataset.id); if (!o) return;
-            cur = Object.assign({}, o, { saved: jget(LIB, []).some(z => z.id === o.id) }); view = 'make'; render();
+            cur = Object.assign({}, o, { saved: jget(LIB, []).some(z => z.id === o.id) }); tocId = ''; view = 'make'; render();
         };
     }
 
@@ -124,7 +133,10 @@
     function render() {
         const body = $('ffBody'), bar = $('ffBar'); if (!body) return;
         if (window.FFSKIN) FFSKIN.applyPage(cur ? cur.id : '');
-        $('ffSwitch').textContent = view === 'make' ? '生成记录' : '去创作';
+        $('ffSwitch').textContent = view === 'make' ? '生成记录' : view === 'toc' ? '书架' : '去创作';
+        body.onscroll = null; body.onclick = null;
+        if (view === 'toc' && cur) return renderToc(body, bar);
+        if (view === 'toc') view = 'lib';
         if (view === 'lib') return renderLib(body, bar);
         if (view === 'hist') return renderHist(body, bar);
         if (cur) return renderOut(body, bar);
@@ -225,7 +237,17 @@
             '<div class="xa-btns" style="flex-wrap:wrap"><button id="ffCont">续写下一章</button><button id="ffRev">按意见修改</button><button id="ffAgain">重新生成</button></div><div class="xa-btns"><button id="ffCopy">复制全文</button><button id="ffEdit">手动编辑</button><button id="ffSave" class="pri">' + (cur.saved ? '取消收藏' : '收藏') + '</button></div><div class="xa-btns"><button id="ffBack">返回修改选项</button></div>';
         if (window.FFSKIN) FFSKIN.mount(body, cur.id);
         bar.innerHTML = ''; bindTabs(body);
-        $('ffBack').onclick = () => { cur = null; render(); };
+        const fromToc = tocId === cur.id;
+        if (fromToc) $('ffBack').textContent = '返回目录';
+        $('ffBack').onclick = () => { if (fromToc) { view = 'toc'; render(); } else { cur = null; render(); } };
+        if (window.FFSKIN) {
+            const bid = cur.id; let tm = 0;
+            body.onscroll = () => { clearTimeout(tm); tm = setTimeout(() => { const m = body.scrollHeight - body.clientHeight; if (m > 0 && cur && cur.id === bid) jset('ffLast_' + bid, { r: Math.max(0, Math.min(1, body.scrollTop / m)), ts: Date.now() }); }, 300); };
+            if (pend) {
+                const g = pend; pend = null;
+                setTimeout(() => { if (g.top) body.scrollTop = 0; else if (g.r != null) body.scrollTop = g.r * Math.max(0, body.scrollHeight - body.clientHeight); else FFSKIN.jump(g.k, true); }, 30);
+            }
+        }
         if ($('ffToc')) $('ffToc').onclick = () => FFSKIN.toc(cur);
         $('ffCopy').onclick = () => { copyText('《' + cur.title + '》\n\n' + cur.text); uiAlert('已复制', 1200); };
         $('ffSave').onclick = () => { cur.saved = !cur.saved; const lib = jget(LIB, []).filter(x => x.id !== cur.id); if (cur.saved) lib.unshift(strip(cur)); jset(LIB, lib); pushHist(cur); render(); };
@@ -233,6 +255,21 @@
         $('ffEdit').onclick = async () => { const v = await uiPrompt('手动修改正文：', cur.text, { multiline: true }); if (v === null) return; cur.text = String(v); sync(); render(); };
         $('ffCont').onclick = () => openMore('cont');
         $('ffRev').onclick = () => openMore('rev');
+    }
+    // ---------- 目录页：从书架点开一本书先看到这里 ----------
+    function renderToc(body, bar) {
+        bar.innerHTML = '';
+        if (!window.FFSKIN) { view = 'make'; return renderOut(body, bar); }
+        const cover = window.FFSHELF ? FFSHELF.cover(cur, 104, 148) : '';
+        body.innerHTML = FFSKIN.tocPage(cur, { cover, last: jget('ffLast_' + cur.id, null) });
+        FFSKIN.applyPage(cur.id);
+        body.scrollTop = 0;
+        const enter = (g) => { tocId = cur.id; pend = g; view = 'make'; render(); };
+        body.onclick = (e) => {
+            if (e.target.closest('[data-start]')) return enter({ top: true });
+            if (e.target.closest('[data-cont]')) { const l = jget('ffLast_' + cur.id, null); return enter(l && l.r > 0.01 ? { r: l.r } : { top: true }); }
+            const r = e.target.closest('[data-go]'); if (r) { const k = r.dataset.go; enter(k === 'top' ? { top: true } : { k: +k }); }
+        };
     }
     // ---------- 续写 / 修改：每次都可以重新设定要求 ----------
     const CK = ['len', 'pov', 'tone', 'trope', 'place', 'pace', 'twist', 'end', 'style', 'dialog', 'focus'];
@@ -352,7 +389,8 @@
     // 暴露 openBook 给 fanfic-shelf.js 调用
     function openBook(o) {
         cur = Object.assign({}, o, { saved: jget(LIB, []).some(z => z.id === o.id) });
-        view = 'make';
+        tocId = o.id; pend = null;
+        view = window.FFSKIN ? 'toc' : 'make';
         render();
     }
 

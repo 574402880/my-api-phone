@@ -128,6 +128,7 @@
   /* ── 有自定义图时渲染带书脊的 HTML 封面（img + 书脊叠加） ── */
   function coverImgHtml(o, cov, w, h) {
     w = w || 90; h = h || 128;
+    var k = w / 90;
     var spineW = Math.round(w * .14);
     var pi = cov.pal != null ? cov.pal : defaultPal(o.id);
     var p  = palOf(cov, o.id);
@@ -135,20 +136,23 @@
     return '<div class="ffsh-img-cover" style="width:' + w + 'px;height:' + h + 'px;border-radius:2px 4px 4px 2px;overflow:hidden;position:relative;box-shadow:-3px 2px 8px rgba(0,0,0,.25)">'
       // 书脊
       + '<div style="position:absolute;left:0;top:0;width:' + spineW + 'px;height:100%;background:linear-gradient(to right,' + p.b + ',' + p.s + ');z-index:2;display:flex;align-items:center;justify-content:center">'
-      + '<span style="writing-mode:vertical-lr;font-size:8px;font-family:serif;letter-spacing:2px;color:' + p.f + ';opacity:.9">' + esc(cname) + '</span>'
+      + '<span style="writing-mode:vertical-lr;font-size:' + (8 * k).toFixed(1) + 'px;font-family:serif;letter-spacing:' + (2 * k).toFixed(1) + 'px;color:' + p.f + ';opacity:.9">' + esc(cname) + '</span>'
       + '</div>'
       // 图片
       + '<img src="' + esc(cov.img) + '" style="position:absolute;left:' + spineW + 'px;top:0;width:' + (w-spineW) + 'px;height:' + h + 'px;object-fit:cover">'
       // 底部半透标题遮罩
-      + '<div style="position:absolute;left:' + spineW + 'px;bottom:0;right:0;background:linear-gradient(transparent,' + p.b + 'cc);padding:14px 5px 4px;z-index:3">'
-      + '<span style="display:block;font-size:9px;font-family:serif;font-weight:bold;color:' + p.f + ';text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(o.title) + '</span>'
+      + '<div style="position:absolute;left:' + spineW + 'px;bottom:0;right:0;background:linear-gradient(transparent,' + p.b + 'cc);padding:' + Math.round(14 * k) + 'px ' + Math.round(5 * k) + 'px ' + Math.round(4 * k) + 'px;z-index:3">'
+      + '<span style="display:block;font-size:' + (9 * k).toFixed(1) + 'px;font-family:serif;font-weight:bold;color:' + p.f + ';text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(o.title) + '</span>'
       + '</div>'
       + '</div>';
   }
 
   /* ── 渲染单本书（SVG or img） ── */
-  function bookCoverHtml(o, cov) {
-    return cov.img ? coverImgHtml(o, cov) : '<div style="line-height:0">' + coverSvg(o, cov) + '</div>';
+  function bookCoverHtml(o, cov, w, h) {
+    w = w || 90; h = h || 128;
+    if (cov.img) return coverImgHtml(o, cov, w, h);
+    /* SVG 封面按 90×128 画好，用 CSS 等比放大，文字、书脊、花纹一起跟着变大 */
+    return '<div style="line-height:0">' + coverSvg(o, cov).replace('<svg ', '<svg style="width:' + w + 'px;height:' + h + 'px" ') + '</div>';
   }
 
   /* ── 简单汉字 romanize ── */
@@ -186,7 +190,13 @@
     var worlds = worldList();
     var worldOpts = worlds.map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.name) + '</option>'; }).join('');
 
-    var html = '<div class="ffsh-wrap">';
+    var cols = +jget('ffShelfCols', 2) || 2; if ([2, 3, 4].indexOf(cols) < 0) cols = 2;
+    var gap = 12, avail = (body.clientWidth || 340) - 28;
+    var cw = Math.max(64, Math.min(190, Math.floor((avail - gap * (cols - 1)) / cols))), ch = Math.round(cw * 1.42);
+
+    var html = '<div class="ffsh-wrap" style="--ffsh-cols:' + cols + '">';
+    html += '<div class="ffsh-tool"><span>封面大小</span><div class="xa-chips">'
+      + [[2, '大'], [3, '中'], [4, '小']].map(function (x) { return '<button data-shcols="' + x[0] + '" class="' + (cols === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
     order.forEach(function (charName) {
       var books = groups[charName];
       html += '<div class="ffsh-group">';
@@ -197,9 +207,9 @@
         var wid   = cov.worldId || '';
         var wname = wid ? ((worlds.find(function (w) { return w.id === wid; }) || {}).name || '') : '';
         html += '<div class="ffsh-book" data-id="' + esc(o.id) + '" title="《' + esc(o.title) + '》">'
-          + '<div class="ffsh-cover">' + bookCoverHtml(o, cov) + '</div>'
+          + '<div class="ffsh-cover">' + bookCoverHtml(o, cov, cw, ch) + '</div>'
           + (o._draft ? '<div class="ffsh-badge draft">草稿</div>' : '<div class="ffsh-badge saved">已收藏</div>')
-          + (wname ? '<div class="ffsh-wlink">世界书 · ' + esc(wname) + '</div>' : '')
+          + (wname ? '<div class="ffsh-wlink" style="max-width:' + cw + 'px">世界书 · ' + esc(wname) + '</div>' : '')
           + '<button class="ffsh-editbtn" data-editcov="' + esc(o.id) + '" title="自定义封面"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>'
           + '</div>';
       });
@@ -208,6 +218,9 @@
     html += '</div>';
     body.innerHTML = html;
 
+    body.querySelectorAll('[data-shcols]').forEach(function (b) {
+      b.addEventListener('click', function () { jset('ffShelfCols', +b.dataset.shcols); renderShelf(body); });
+    });
     body.querySelectorAll('.ffsh-book').forEach(function (el) {
       el.addEventListener('click', function (e) {
         if (e.target.closest('[data-editcov]')) return;
@@ -484,6 +497,8 @@
   }
 
   /* ══════ 事件监听（由 fanfic.js 触发） ══════ */
+  window.FFSHELF = { cover: function (o, w, h) { return bookCoverHtml(o, getCov(o.id), w, h); } };
+
   document.addEventListener('ffshelf:render', function (e) {
     var mount = e.detail && e.detail.mount;
     if (!mount) return;
@@ -506,10 +521,12 @@
   border-bottom: 1px solid var(--border-color); margin-bottom: 10px;
 }
 .ffsh-group-title small { font-size: 11px; color: var(--text-sub); font-weight: 400; }
+.ffsh-tool { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 12px; font-size: 12px; color: var(--text-sub); }
+.ffsh-tool .xa-chips { margin: 0; }
 .ffsh-shelf {
   position: relative;
-  display: flex; flex-wrap: wrap; gap: 10px;
-  padding: 10px 6px 18px;
+  display: grid; grid-template-columns: repeat(var(--ffsh-cols, 2), minmax(0, 1fr)); gap: 18px 12px; justify-items: center;
+  padding: 10px 6px 22px;
 }
 .ffsh-shelf-plank {
   position: absolute; left: 0; right: 0; bottom: 0; height: 8px;
@@ -529,12 +546,12 @@
   box-shadow: -3px 2px 8px rgba(0,0,0,.25), inset -1px 0 2px rgba(0,0,0,.08);
 }
 .ffsh-badge {
-  font-size: 9.5px; padding: 2px 6px; border-radius: 999px; margin-top: 5px; letter-spacing: .5px;
+  font-size: 10.5px; padding: 2px 8px; border-radius: 999px; margin-top: 7px; letter-spacing: .5px;
 }
 .ffsh-badge.saved { background: var(--theme-color); color: var(--on-accent); }
 .ffsh-badge.draft { background: var(--border-color); color: var(--text-sub); }
 .ffsh-wlink {
-  font-size: 9px; color: var(--text-sub); margin-top: 2px;
+  font-size: 10px; color: var(--text-sub); margin-top: 3px;
   max-width: 86px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center;
 }
 .ffsh-editbtn {
