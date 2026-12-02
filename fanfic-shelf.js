@@ -15,16 +15,16 @@
 
   /* ── 配色盘 ── */
   var PAL = [
-    { n: '珊瑚红', a: '#fce8e3', b: '#f4bfb0', f: '#7a2d1a', s: '#c8614a' },
-    { n: '雾粉紫', a: '#f5e8f7', b: '#ddb8e8', f: '#5c2d7a', s: '#9b5cb0' },
-    { n: '海蓝',  a: '#e3eef9', b: '#a8c8e8', f: '#1a3d6a', s: '#3a6fa0' },
-    { n: '翠绿',  a: '#e4f4ea', b: '#a8d8b8', f: '#1a4d2a', s: '#3a7d50' },
-    { n: '金棕',  a: '#fdf4e3', b: '#e8c878', f: '#5a3a0a', s: '#8a6020' },
-    { n: '墨黑',  a: '#2a2430', b: '#1a1420', f: '#f0e8f4', s: '#a888c8' },
-    { n: '丁香白', a: '#fdfbf8', b: '#ede4d8', f: '#5a4030', s: '#8a6050' },
-    { n: '玫瑰金', a: '#fce8f0', b: '#e8b0c8', f: '#6a1a40', s: '#b04070' },
-    { n: '午夜蓝', a: '#1e2a4a', b: '#0e1a3a', f: '#c8d8f8', s: '#7090e0' },
-    { n: '抹茶',  a: '#edf5e1', b: '#c8e0a0', f: '#2a4010', s: '#6a9030' }
+    { n: '雾红',  a: '#f3e6e2', b: '#e0c4bb', f: '#5e3a32', s: '#a8786c' },
+    { n: '雾紫',  a: '#eee8f0', b: '#d3c6d9', f: '#4c3a5a', s: '#8d7a9a' },
+    { n: '雾蓝',  a: '#e6edf2', b: '#bccbd8', f: '#2e4256', s: '#6a8399' },
+    { n: '苔绿',  a: '#e7eee9', b: '#c0d0c5', f: '#2f4636', s: '#6f8a76' },
+    { n: '沙棕',  a: '#f3ede0', b: '#dccfb0', f: '#51432a', s: '#9a8760' },
+    { n: '墨黑',  a: '#2b2a2e', b: '#1d1c20', f: '#e6e3e8', s: '#9c97a6' },
+    { n: '米白',  a: '#faf8f4', b: '#e8e1d6', f: '#4c4036', s: '#8c7b6c' },
+    { n: '灰粉',  a: '#f1e6ea', b: '#dcbfca', f: '#573441', s: '#a07585' },
+    { n: '夜蓝',  a: '#222a3a', b: '#161c2a', f: '#d4dbe8', s: '#8393b4' },
+    { n: '灰抹茶', a: '#eaeee1', b: '#cfd8bb', f: '#38442a', s: '#7e8d63' }
   ];
 
   /* ── SVG 花纹 ── */
@@ -75,16 +75,24 @@
   };
   var PAT_NAMES = { bloom: '梅花', vine: '藤蔓', geo: '几何', dot: '点点', star: '星星', wave: '波浪', none: '留白' };
 
+  /* 取配色：pal === 'custom' 时用自己调的四个颜色 */
+  function palOf(cov, id) {
+    if (cov && cov.pal === 'custom' && cov.cu) return Object.assign({ n: '自定义' }, PAL[0], cov.cu);
+    var i = cov && cov.pal != null ? cov.pal : defaultPal(id);
+    return PAL[i] || PAL[0];
+  }
   function hashOf(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
   function defaultPal(id) { return hashOf(id) % PAL.length; }
   function defaultPat(id) { var pats = ['bloom', 'vine', 'geo', 'dot', 'star', 'wave', 'none']; return pats[hashOf(id + 'p') % pats.length]; }
 
   /* ── 生成 SVG 封面（无自定义图时用） ── */
+  var cvN = 0;
   function coverSvg(o, cov, w, h) {
+    var u = 'k' + (++cvN);
     w = w || 90; h = h || 128;
     var pi  = cov.pal != null ? cov.pal : defaultPal(o.id);
     var pat = cov.pat || defaultPat(o.id);
-    var p   = PAL[pi] || PAL[0];
+    var p   = palOf(cov, o.id);
     var patSvg  = (PATTERNS[pat] || PATTERNS.none)(p.s, .22);
     var spineW  = Math.round(w * .14);
     var bodyW   = w - spineW;
@@ -96,7 +104,7 @@
     var en      = cov.en || (o.charName ? romanize(String(o.charName).split('×')[0]) : 'Story');
     var cornerDec = pat !== 'none' ? '<rect x="0" y="0" width="' + bodyW + '" height="' + h + '" fill="url(#bp)"/>' : '';
 
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">'
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">'
       + '<defs>'
       + (patSvg ? '<clipPath id="bcp"><rect x="' + spineW + '" y="0" width="' + bodyW + '" height="' + h + '"/></clipPath>' + patSvg : '')
       + '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="' + p.a + '"/><stop offset="100%" stop-color="' + p.b + '"/></linearGradient>'
@@ -114,7 +122,7 @@
           return '<text x="' + (spineW+bodyW/2) + '" y="' + yBase + '" fill="' + p.f + '" font-size="11.5" text-anchor="middle" font-family="serif" font-weight="bold" letter-spacing="1">' + esc(line) + '</text>';
         }).join('')
       + '<text x="' + (spineW+bodyW/2) + '" y="' + (h-5) + '" fill="' + p.f + '" opacity=".55" font-size="8.5" text-anchor="middle" font-family="sans-serif" letter-spacing="1.5">' + esc(cname) + '</text>'
-      + '</svg>';
+      + '</svg>').replace(/id="(bp|bcp|bg|sp)"/g, 'id="$1' + u + '"').replace(/url\(#(bp|bcp|bg|sp)\)/g, 'url(#$1' + u + ')');
   }
 
   /* ── 有自定义图时渲染带书脊的 HTML 封面（img + 书脊叠加） ── */
@@ -122,7 +130,7 @@
     w = w || 90; h = h || 128;
     var spineW = Math.round(w * .14);
     var pi = cov.pal != null ? cov.pal : defaultPal(o.id);
-    var p  = PAL[pi] || PAL[0];
+    var p  = palOf(cov, o.id);
     var cname = String(o.charName || '').slice(0, 8);
     return '<div class="ffsh-img-cover" style="width:' + w + 'px;height:' + h + 'px;border-radius:2px 4px 4px 2px;overflow:hidden;position:relative;box-shadow:-3px 2px 8px rgba(0,0,0,.25)">'
       // 书脊
@@ -191,8 +199,8 @@
         html += '<div class="ffsh-book" data-id="' + esc(o.id) + '" title="《' + esc(o.title) + '》">'
           + '<div class="ffsh-cover">' + bookCoverHtml(o, cov) + '</div>'
           + (o._draft ? '<div class="ffsh-badge draft">草稿</div>' : '<div class="ffsh-badge saved">已收藏</div>')
-          + (wname ? '<div class="ffsh-wlink">🌐 ' + esc(wname) + '</div>' : '')
-          + '<button class="ffsh-editbtn" data-editcov="' + esc(o.id) + '" title="自定义封面">✦</button>'
+          + (wname ? '<div class="ffsh-wlink">世界书 · ' + esc(wname) + '</div>' : '')
+          + '<button class="ffsh-editbtn" data-editcov="' + esc(o.id) + '" title="自定义封面"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>'
           + '</div>';
       });
       html += '<div class="ffsh-shelf-plank"></div></div></div>';
@@ -230,14 +238,20 @@
     var curImg  = cov.img  || '';   // base64 DataURL
 
     /* state 对象（img 单独存，避免频繁字符串操作） */
-    var state = { pal: curPal, pat: curPat, world: curWorld, en: curEn, img: curImg };
+    var state = { pal: curPal, pat: curPat, world: curWorld, en: curEn, img: curImg, cu: cov.cu || null };
+    if (!state.cu) { var b0 = PAL[typeof curPal === 'number' ? curPal : 0]; state.cu = { a: b0.a, b: b0.b, f: b0.f, s: b0.s }; }
 
     /* 配色 */
     var palHtml = PAL.map(function (p, i) {
       return '<button class="ffsh-pal-btn' + (i === curPal ? ' on' : '') + '" data-pi="' + i
         + '" style="background:linear-gradient(135deg,' + p.a + ',' + p.b + ');border:2px solid '
         + (i === curPal ? p.s : 'transparent') + '" title="' + p.n + '"></button>';
-    }).join('');
+    }).join('')
+      + '<button class="ffsh-pal-btn ffsh-pal-custom' + (curPal === 'custom' ? ' on' : '') + '" data-pi="custom" title="自定义">自定</button>';
+    function cuHtml() {
+      var L = [['a', '底色'], ['b', '渐变色'], ['f', '文字'], ['s', '书脊/线条']];
+      return L.map(function (x) { return '<label class="ffsh-cu"><input type="color" data-cu="' + x[0] + '" value="' + state.cu[x[0]] + '"><span>' + x[1] + '</span></label>'; }).join('');
+    }
 
     /* 花纹 */
     var patHtml = Object.keys(PAT_NAMES).map(function (k) {
@@ -246,13 +260,13 @@
 
     /* 世界书 */
     var worldSection = worldOpts
-      ? '<div class="ffsh-row"><label>🌐 关联世界书</label><select id="ffcovWorld"><option value="">— 不关联 —</option>' + worldOpts + '</select></div>'
+      ? '<div class="ffsh-row"><label>关联世界书</label><select id="ffcovWorld"><option value="">— 不关联 —</option>' + worldOpts + '</select></div>'
       : '';
 
     /* 弹层 HTML */
     var modalHtml = '<div class="ffsh-modal-bg" id="ffcovModal">'
       + '<div class="ffsh-modal">'
-      + '<div class="ffsh-modal-hd"><b>自定义封面</b><button id="ffcovClose" aria-label="关闭">✕</button></div>'
+      + '<div class="ffsh-modal-hd"><b>自定义封面</b><button id="ffcovClose" aria-label="关闭">×</button></div>'
 
       /* 实时预览 */
       + '<div class="ffsh-preview" id="ffcovPrev"></div>'
@@ -263,7 +277,7 @@
       +   '<div class="ffsh-upload-area" id="ffcovUploadArea">'
       +     (curImg
             ? '<img id="ffcovThumb" class="ffsh-thumb" src="' + esc(curImg) + '" alt="当前封面">'
-            : '<div class="ffsh-upload-placeholder" id="ffcovPlaceholder"><span>📷</span><span>点击选择图片</span><small>jpg / png / webp，建议竖图</small></div>')
+            : '<div class="ffsh-upload-placeholder" id="ffcovPlaceholder"><span class="ffsh-plus"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span>点击选择图片</span><small>jpg / png / webp，建议竖图</small></div>')
       +   '</div>'
       +   '<input type="file" id="ffcovFile" accept="image/*" style="display:none">'
       +   (curImg ? '<button class="ffsh-remove-img" id="ffcovRemoveImg">× 移除图片，改用配色封面</button>' : '')
@@ -273,6 +287,7 @@
       + '<div class="ffsh-row">'
       +   '<label>② 书脊 / 配色<small class="ffsh-row-hint">（上传图片后仍影响书脊和底部遮罩）</small></label>'
       +   '<div class="ffsh-pal-row">' + palHtml + '</div>'
+      +   '<div class="ffsh-cu-row" id="ffcovCu" style="display:' + (curPal === 'custom' ? 'flex' : 'none') + '">' + cuHtml() + '</div>'
       + '</div>'
 
       /* ③ 花纹（无图时有效） */
@@ -318,9 +333,21 @@
     /* ── 配色按钮 ── */
     modal.querySelectorAll('.ffsh-pal-btn').forEach(function (b) {
       b.onclick = function () {
-        state.pal = +b.dataset.pi;
+        var isCu = b.dataset.pi === 'custom';
+        state.pal = isCu ? 'custom' : +b.dataset.pi;
+        if (!isCu) { var q = PAL[state.pal]; state.cu = { a: q.a, b: q.b, f: q.f, s: q.s }; modal.querySelectorAll('[data-cu]').forEach(function (i) { i.value = state.cu[i.dataset.cu]; }); }
         modal.querySelectorAll('.ffsh-pal-btn').forEach(function (x) { x.classList.remove('on'); x.style.borderColor = 'transparent'; });
-        b.classList.add('on'); b.style.borderColor = PAL[state.pal].s;
+        b.classList.add('on'); b.style.borderColor = isCu ? 'var(--text-main)' : PAL[state.pal].s;
+        var cr = $('ffcovCu'); if (cr) cr.style.display = isCu ? 'flex' : 'none';
+        updatePreview();
+      };
+    });
+
+    /* ── 自定义取色（改任何一个颜色就自动切到自定义） ── */
+    modal.querySelectorAll('[data-cu]').forEach(function (i) {
+      i.oninput = function () {
+        state.cu[i.dataset.cu] = i.value; state.pal = 'custom';
+        modal.querySelectorAll('.ffsh-pal-btn').forEach(function (x) { x.classList.toggle('on', x.dataset.pi === 'custom'); if (x.dataset.pi !== 'custom') x.style.borderColor = 'transparent'; });
         updatePreview();
       };
     });
@@ -393,7 +420,7 @@
     function bindRemoveBtn(btn) {
       btn.onclick = function () {
         state.img = '';
-        uploadArea.innerHTML = '<div class="ffsh-upload-placeholder" id="ffcovPlaceholder"><span>📷</span><span>点击选择图片</span><small>jpg / png / webp，建议竖图</small></div>';
+        uploadArea.innerHTML = '<div class="ffsh-upload-placeholder" id="ffcovPlaceholder"><span class="ffsh-plus"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span>点击选择图片</span><small>jpg / png / webp，建议竖图</small></div>';
         btn.remove();
         var patRow = $('ffcovPatRow');
         if (patRow) patRow.style.opacity = '';
@@ -411,12 +438,12 @@
 
     /* ── 关闭 / 保存 ── */
     $('ffcovClose').onclick = function () { modal.remove(); };
-    modal.querySelector('.ffsh-modal-bg').addEventListener('click', function (e) {
+    modal.addEventListener('click', function (e) {
       if (e.target === modal) modal.remove();
     });
 
     $('ffcovSave').onclick = function () {
-      setCov(id, { pal: state.pal, pat: state.pat, worldId: state.world, en: state.en, img: state.img });
+      setCov(id, { pal: state.pal, cu: state.cu, pat: state.pat, worldId: state.world, en: state.en, img: state.img });
       modal.remove();
       if (typeof cb === 'function') cb();
     };
@@ -433,7 +460,7 @@
 
   /* ── 空状态 ── */
   function shelfEmpty() {
-    return '<div class="ffsh-empty"><div class="ffsh-empty-ico">📚</div>'
+    return '<div class="ffsh-empty"><div class="ffsh-empty-ico"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h11a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2z"/><path d="M5 18a2 2 0 0 1 2-2h11M9 8.5h6"/></svg></div>'
       + '<p>书架还空空的</p>'
       + '<small>生成同人文后点「收藏」，或者生成记录里的文章都会出现在这里</small></div>';
   }
@@ -443,7 +470,7 @@
     var el = document.createElement('div');
     el.className = 'ffsh-modal-bg';
     el.innerHTML = '<div class="ffsh-modal ffsh-read">'
-      + '<div class="ffsh-modal-hd"><b>《' + esc(o.title) + '》</b><button id="ffreadClose">✕</button></div>'
+      + '<div class="ffsh-modal-hd"><b>《' + esc(o.title) + '》</b><button id="ffreadClose">×</button></div>'
       + '<div class="ffsh-read-body"><p class="ffsh-meta">' + esc(o.charName) + ' · ' + String(o.text || '').replace(/\s/g,'').length + ' 字</p>'
       + '<div class="ffsh-read-text">' + esc(o.text || '').replace(/\n/g,'<br>') + '</div></div>'
       + '<div class="ffsh-modal-ft"><button id="ffreadCopy">复制全文</button></div></div>';
@@ -486,9 +513,8 @@
 }
 .ffsh-shelf-plank {
   position: absolute; left: 0; right: 0; bottom: 0; height: 8px;
-  background: linear-gradient(to bottom, #c8a87a, #a07850);
-  border-radius: 3px;
-  box-shadow: 0 2px 4px rgba(0,0,0,.18);
+  background: var(--border-color);
+  border-radius: 2px;
 }
 .ffsh-book {
   position: relative; cursor: pointer;
@@ -516,11 +542,12 @@
   font-size: 11px; color: rgba(255,255,255,.9);
   background: rgba(0,0,0,.35); border: none; cursor: pointer;
   border-radius: 50%; width: 20px; height: 20px; line-height: 20px;
-  text-align: center; padding: 0; opacity: 0; transition: opacity .15s; z-index: 2;
+  display: flex; align-items: center; justify-content: center; padding: 0; opacity: 0; transition: opacity .15s; z-index: 2;
 }
 .ffsh-book:hover .ffsh-editbtn { opacity: 1; }
+@media (hover: none) { .ffsh-editbtn { opacity: .8; } }
 .ffsh-empty { text-align: center; padding: 50px 20px 30px; color: var(--text-sub); }
-.ffsh-empty-ico { font-size: 48px; margin-bottom: 12px; }
+.ffsh-empty-ico { margin-bottom: 12px; opacity: .45; line-height: 0; }
 .ffsh-empty p { font-size: 15px; color: var(--text-main); margin: 0 0 8px; }
 .ffsh-empty small { font-size: 12px; line-height: 1.6; }
 
@@ -564,12 +591,12 @@
   min-height: 90px; display: flex; align-items: center; justify-content: center;
   cursor: pointer; overflow: hidden; transition: border-color .15s, background .15s;
 }
-.ffsh-upload-area:hover, .ffsh-upload-area.drag { border-color: var(--theme-color); background: var(--theme-color)10; }
+.ffsh-upload-area:hover, .ffsh-upload-area.drag { border-color: var(--theme-color); background: var(--accent-soft); }
 .ffsh-upload-placeholder {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   color: var(--text-sub); padding: 14px;
 }
-.ffsh-upload-placeholder span:first-child { font-size: 26px; }
+.ffsh-upload-placeholder .ffsh-plus { line-height: 0; }
 .ffsh-upload-placeholder span { font-size: 13px; }
 .ffsh-upload-placeholder small { font-size: 11px; opacity: .7; }
 .ffsh-thumb {
@@ -583,6 +610,11 @@
 .ffsh-remove-img:hover { color: #e05050; }
 
 /* 配色 & 花纹 */
+.ffsh-pal-custom { background: transparent; border: 1.5px dashed var(--text-sub); color: var(--text-sub); font-size: 10px; padding: 0; }
+.ffsh-pal-custom.on { border-style: solid; color: var(--text-main); }
+.ffsh-cu-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.ffsh-cu { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--text-sub); }
+.ffsh-cu input { width: 36px; height: 36px; padding: 0; border: 1px solid var(--border-color); border-radius: 6px; background: none; cursor: pointer; }
 .ffsh-pal-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .ffsh-pal-btn {
   width: 34px; height: 34px; border-radius: 50%; cursor: pointer;

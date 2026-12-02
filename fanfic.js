@@ -67,9 +67,10 @@
     function ensure() {
         if ($('fanficApp')) return;
         const el = document.createElement('div'); el.id = 'fanficApp'; el.className = 'app-screen hidden'; el.style.position = 'absolute';
-        el.innerHTML = '<div class="app-header"><button id="ffHdrBack">‹ 返回</button><span>同人文</span><button class="hdr-btn" id="ffSwitch">作品库</button></div><div class="scroll-area xa-body" id="ffBody"></div><div class="ff-bar" id="ffBar"></div>';
+        el.innerHTML = '<div class="app-header"><button id="ffHdrBack">‹ 返回</button><span>同人文</span><button class="hdr-btn" id="ffSkinBtn">外观</button><button class="hdr-btn" id="ffSwitch">作品库</button></div><div class="scroll-area xa-body" id="ffBody"></div><div class="ff-bar" id="ffBar"></div>';
         ($('callScreen') ? $('callScreen').parentElement : document.body).appendChild(el);
         $('ffHdrBack').onclick = () => { if (cur) { cur = null; view = 'make'; render(); } else if (view !== 'make') { view = 'make'; render(); } else goHome(); };
+        $('ffSkinBtn').onclick = () => { if (window.FFSKIN) FFSKIN.open({ bookId: cur ? cur.id : '', onChange: () => { } }); else uiAlert('外观模块还没加载好，刷新一下再试'); };
         $('ffSwitch').onclick = () => { view = view === 'make' ? 'hist' : 'make'; if (view !== 'make') cur = null; render(); };
         new MutationObserver(() => { if (!el.classList.contains('hidden')) render(); }).observe(el, { attributes: true, attributeFilter: ['class'] });
     }
@@ -122,6 +123,7 @@
     }
     function render() {
         const body = $('ffBody'), bar = $('ffBar'); if (!body) return;
+        if (window.FFSKIN) FFSKIN.applyPage(cur ? cur.id : '');
         $('ffSwitch').textContent = view === 'make' ? '生成记录' : '去创作';
         if (view === 'lib') return renderLib(body, bar);
         if (view === 'hist') return renderHist(body, bar);
@@ -215,29 +217,107 @@
 
     // ---------- 结果页 ----------
     function renderOut(body, bar) {
-        body.innerHTML = tabsHtml() + '<div class="ff-out"><h3>《' + esc(cur.title) + '》</h3>' + esc(cur.text) + '</div><div class="xa-title" style="text-align:center">' + esc(cur.charName) + ' · 约 ' + wc(cur.text) + ' 字' + (cur.saved ? ' · 已收藏' : '') + '</div>' +
+        const meta = cur.charName + ' · 约 ' + wc(cur.text) + ' 字' + (cur.chapters > 1 ? ' · ' + cur.chapters + ' 章' : '') + (cur.saved ? ' · 已收藏' : '');
+        const page = window.FFSKIN ? FFSKIN.reader(cur, meta) : '<div class="ff-out"><h3>《' + esc(cur.title) + '》</h3>' + esc(cur.text) + '</div><div class="xa-title" style="text-align:center">' + esc(meta) + '</div>';
+        body.innerHTML = tabsHtml() + page +
             '<div class="xa-btns" style="flex-wrap:wrap"><button id="ffCont">续写下一章</button><button id="ffRev">按意见修改</button><button id="ffAgain">重新生成</button></div><div class="xa-btns"><button id="ffCopy">复制全文</button><button id="ffEdit">手动编辑</button><button id="ffSave" class="pri">' + (cur.saved ? '取消收藏' : '收藏') + '</button></div><div class="xa-btns"><button id="ffBack">返回修改选项</button></div>';
+        if (window.FFSKIN) FFSKIN.mount(body, cur.id);
         bar.innerHTML = ''; bindTabs(body);
         $('ffBack').onclick = () => { cur = null; render(); };
         $('ffCopy').onclick = () => { copyText('《' + cur.title + '》\n\n' + cur.text); uiAlert('已复制', 1200); };
         $('ffSave').onclick = () => { cur.saved = !cur.saved; const lib = jget(LIB, []).filter(x => x.id !== cur.id); if (cur.saved) lib.unshift(strip(cur)); jset(LIB, lib); pushHist(cur); render(); };
         $('ffAgain').onclick = () => { cur = null; generate(); };
         $('ffEdit').onclick = async () => { const v = await uiPrompt('手动修改正文：', cur.text, { multiline: true }); if (v === null) return; cur.text = String(v); sync(); render(); };
-        $('ffCont').onclick = () => more('请接着上文写下一章（第 ' + (cur.chapters + 1) + ' 章），承接前文剧情和人物关系，篇幅与前文相近。第一行写本章小标题（用《》括起来），空一行后写正文。', true);
-        $('ffRev').onclick = async () => { const v = await uiPrompt('想怎么改？', '', { placeholder: '例如：结局改成HE / 多一点对话 / 更虐一点 / 开头重写' }); if (!v || !String(v).trim()) return; more('请按下面的意见，把整篇重写一遍（保留书名与主要设定，除非意见要求改动）：' + String(v).trim() + '。第一行仍写《书名》，空一行后写正文。', false); };
+        $('ffCont').onclick = () => openMore('cont');
+        $('ffRev').onclick = () => openMore('rev');
+    }
+    // ---------- 续写 / 修改：每次都可以重新设定要求 ----------
+    const CK = ['len', 'pov', 'tone', 'trope', 'place', 'pace', 'twist', 'end', 'style', 'dialog', 'focus'];
+    function openMore(mode) {
+        if (busy || !cur) return;
+        const app = $('fanficApp'); if (!app || app.querySelector('.ffc-sheet')) return;
+        const S = { sel: {}, custom: {}, dir: '', sub: '', must: '', avoid: '', keep: true, remember: false };
+        const nextCh = (cur.chapters || 1) + 1, isCont = mode === 'cont';
+        const wrap = document.createElement('div'); wrap.className = 'ffc-sheet'; app.appendChild(wrap);
+        function chipsFor(k) {
+            const g = GINFO[k], max = g[4], sel = S.sel[k] || [], cu = S.custom[k] || [];
+            return '<div class="ff-sec"><h4>' + esc(g[1]) + '</h4>' + (g[2] ? '<p>' + esc(g[2]) + '</p>' : '') + '<div class="xa-chips" data-k="' + k + '" data-m="' + max + '">' + g[3].concat(cu).map(o => '<button data-v="' + esc(o) + '" class="' + (sel.indexOf(o) >= 0 ? 'on' : '') + '">' + esc(o) + '</button>').join('') + '<button data-add="1">＋自己写</button></div></div>';
+        }
+        function draw() {
+            const keepEl = wrap.querySelector('.ffc-body'), top = keepEl ? keepEl.scrollTop : 0;
+            let h = '<div class="ffs-bg" data-x="1"></div><div class="ffc-panel"><div class="ffc-hd"><button data-x="1">取消</button><b>' + (isCont ? '续写第 ' + nextCh + ' 章' : '按意见修改') + '</b><button class="ffc-go" data-go="1">' + (isCont ? '开始续写' : '开始修改') + '</button></div><div class="ffc-body">';
+            h += '<div class="ff-sec"><h4>' + (isCont ? '这一章想写什么' : '想怎么改') + '</h4><p>' + (isCont ? '写下剧情走向、想看的桥段、人物的变化……可以留空，让 TA 自由发挥。' : '例如：结局改成 HE / 多一点对话 / 更虐一点 / 开头重写。') + '</p><textarea data-f="dir" placeholder="' + (isCont ? '例如：这一章写两个人第一次吵架，结尾在雨里和好' : '写下修改意见') + '">' + esc(S.dir) + '</textarea></div>';
+            if (isCont) h += '<div class="ff-sec"><h4>本章小标题</h4><input type="text" data-f="sub" value="' + esc(S.sub) + '" placeholder="可空，空则让 TA 起"></div>';
+            h += '<div class="ff-sec"><h4>设定依据</h4><p>' + (isCont ? '续写默认沿用这篇文最初的所有设定。' : '修改默认沿用这篇文最初的所有设定。') + '想换方向的话，可以只按下面新选的要求来。</p><div class="xa-chips" data-sp="1"><button data-sp="keep" class="' + (S.keep ? 'on' : '') + '">沿用原设定，再加新要求</button><button data-sp="new" class="' + (!S.keep ? 'on' : '') + '">只按新要求</button></div>';
+            if (isCont) h += '<p style="margin-top:6px">下面选的内容，要不要也用在之后的章节？</p><div class="xa-chips" data-rm="1"><button data-rm="0" class="' + (!S.remember ? 'on' : '') + '">只用这一章</button><button data-rm="1" class="' + (S.remember ? 'on' : '') + '">以后章节也沿用</button></div>';
+            h += '</div>';
+            h += '<div class="xa-title">新要求（不选 = 沿用）</div>' + CK.map(chipsFor).join('');
+            h += '<div class="ff-sec"><h4>必须出现</h4><textarea data-f="must" placeholder="台词 / 物品 / 梗 / 细节，可空">' + esc(S.must) + '</textarea><h4 style="margin-top:8px">不想出现</h4><textarea data-f="avoid" placeholder="可空">' + esc(S.avoid) + '</textarea></div>';
+            h += '</div></div>';
+            wrap.innerHTML = h;
+            const b = wrap.querySelector('.ffc-body'); if (b) b.scrollTop = top;
+        }
+        draw();
+        wrap.addEventListener('input', (e) => { const f = e.target.dataset && e.target.dataset.f; if (f) S[f] = e.target.value; });
+        wrap.addEventListener('click', async (e) => {
+            const t = e.target;
+            if (t.closest('[data-x]')) { wrap.remove(); return; }
+            let b;
+            if ((b = t.closest('button[data-sp]'))) { S.keep = b.dataset.sp === 'keep'; draw(); return; }
+            if ((b = t.closest('button[data-rm]'))) { S.remember = b.dataset.rm === '1'; draw(); return; }
+            if (t.closest('[data-go]')) { go(); return; }
+            const row = t.closest('.xa-chips[data-k]'); if (!row) return;
+            b = t.closest('button'); if (!b) return;
+            const k = row.dataset.k, max = +row.dataset.m, sel = S.sel[k] = S.sel[k] || [];
+            if (b.dataset.add) {
+                const v = await uiPrompt('自己写一个「' + GINFO[k][1] + '」选项：', '', { placeholder: '写短一点' }); if (v === null) return;
+                const x = String(v).trim().slice(0, 30); if (!x) return;
+                S.custom[k] = (S.custom[k] || []).filter(y => y !== x).concat(x);
+                if (max === 1) S.sel[k] = [x]; else if (!max || sel.length < max) sel.push(x);
+                draw(); return;
+            }
+            const v = b.dataset.v, i = sel.indexOf(v);
+            if (i >= 0) sel.splice(i, 1);
+            else if (max === 1) S.sel[k] = [v];
+            else if (!max || sel.length < max) sel.push(v);
+            else { uiAlert('「' + GINFO[k][1] + '」最多选 ' + max + ' 个', 1600); return; }
+            draw();
+        });
+        function go() {
+            if (!isCont && !S.dir.trim()) { uiAlert('先写一下想怎么改～'); return; }
+            const L = [];
+            CK.forEach(k => { const v = (S.sel[k] || []).join('、'); if (v) L.push('【' + GINFO[k][1] + '】' + v); });
+            if (S.must.trim()) L.push('【必须出现】' + S.must.trim());
+            if (S.avoid.trim()) L.push('【不想出现】' + S.avoid.trim());
+            const newReq = L.length ? '\n\n本次的新要求（与原设定冲突时，以这里为准）：\n' + L.join('\n') : '';
+            const baseSpec = S.keep ? (cur.spec || '') : String(cur.spec || '').split('\n').filter(x => /^【(主角|性别与人称)/.test(x)).join('\n');
+            const hasLen = (S.sel.len || []).length > 0;
+            let ask;
+            if (isCont) {
+                const sub = S.sub.trim().replace(/[《》]/g, '');
+                ask = '请接着上文写下一章（第 ' + nextCh + ' 章），承接前文剧情和人物关系。' + (S.dir.trim() ? '\n本章的剧情走向：' + S.dir.trim() : '') + newReq + (hasLen ? '' : '\n篇幅与前文相近。') + '\n第一行写本章小标题' + (sub ? '《' + sub + '》' : '（用《》括起来）') + '，空一行后写正文，不要重复前文。';
+            } else {
+                ask = '请按下面的意见，把整篇重写一遍（保留书名与主要设定，除非意见要求改动）：' + S.dir.trim() + newReq + '\n第一行仍写《书名》，空一行后写正文。';
+            }
+            const newSpec = L.length ? baseSpec + '\n【第 ' + nextCh + ' 章起的新设定】\n' + L.join('\n') : baseSpec;
+            wrap.remove();
+            more(ask, isCont, { spec: baseSpec, remember: isCont && S.remember, newSpec: newSpec });
+        }
     }
     function strip(o) { return { id: o.id, title: o.title, text: o.text, charId: o.charId, charName: o.charName, ts: o.ts, saved: true, chapters: o.chapters, spec: o.spec, sys: o.sys }; }
     function sync() { pushHist(cur); if (!cur.saved) return; const lib = jget(LIB, []).map(x => x.id === cur.id ? strip(cur) : x); jset(LIB, lib); }
-    async function more(ask, append) {
-        if (busy) return; busy = true; $('ffCont').textContent = $('ffRev').textContent = '正在写…';
+    async function more(ask, append, o) {
+        o = o || {};
+        if (busy) return; busy = true; if ($('ffCont')) $('ffCont').textContent = $('ffRev').textContent = '正在写…';
         try {
             const prev = cur.text.length > 3500 ? '（前文较长，仅保留结尾部分）…' + cur.text.slice(-3500) : cur.text;
-            const raw = await chatCompletion([{ role: 'system', content: cur.sys || RULES }, { role: 'user', content: (cur.spec || '') + '\n\n【已写好的正文】《' + cur.title + '》\n' + prev }, { role: 'user', content: ask }], 1.0);
+            const raw = await chatCompletion([{ role: 'system', content: cur.sys || RULES }, { role: 'user', content: (o.spec != null ? o.spec : (cur.spec || '')) + '\n\n【已写好的正文】《' + cur.title + '》\n' + prev }, { role: 'user', content: ask }], 1.0);
             if (append) {
                 let t = String(raw).trim(), sub = '';
                 const m = /^\s*[《「#]\s*([^\n》」]{1,30})[》」]?\s*\n/.exec(t); if (m) { sub = m[1].replace(/^#+\s*/, '').trim(); t = t.slice(m[0].length).trim(); }
                 cur.chapters++; cur.text += '\n\n——— 第 ' + cur.chapters + ' 章' + (sub ? ' ' + sub : '') + ' ———\n\n' + t;
             } else { const p = parse(raw, getChar(cur.charId) || { id: cur.charId, name: cur.charName }, null); cur.text = p.text; cur.title = p.title === '无题' ? cur.title : p.title; cur.chapters = 1; }
+            if (o.remember && o.newSpec != null) cur.spec = o.newSpec;
             sync();
         } catch (e) { uiAlert('失败：' + (e && e.message)); }
         busy = false; render();
