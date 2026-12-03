@@ -3355,7 +3355,7 @@ async function askGroup(gid, nudge) {
     const myName = store.getItem('myName') || '我';
     let sys = '微信群聊《' + groupDisplayName(g) + '》。群成员：\n' + members.map(m => '- ' + m.name + '：' + charProfileText(m)).join('\n');
     const gw = (g.worldIds && g.worldIds.length) ? g.worldIds : Array.from(new Set([].concat.apply([], members.map(worldIdsOfChar))));
-    const gwt = worldPromptFor(gw, (g.chatHistory || []).slice(-6).map(m => String(m.content)).join('\n'));
+    const gwt = worldPromptFor(gw, (g.chatHistory || []).slice(-12).map(m => String(m.content)).join('\n'));
     if (gwt) sys += '\n\n【世界书设定】：\n' + gwt;
     if (timeClock()) sys += '\n\n【当前时间】' + timeContext() + gapText(g.chatHistory) + '\n' + timeRuleFor();
     try {   // 群聊以前完全没有性别信息：男生常被写成「她」。这里把每个人的性别列清楚
@@ -4345,7 +4345,7 @@ function saveGlobalWorld(d) { try { store.setItem('worldbookGlobal', JSON.string
 function worldIdsOfChar(c) { return (c && Array.isArray(c.worldIds)) ? c.worldIds : []; }
 function recentCtx(c, extra) {
     const h = (c && c.chatHistory) || [];
-    return h.slice(-6).map(m => String(m.content)).join('\n') + '\n' + (extra || '');
+    return h.slice(-12).map(m => String(m.content)).join('\n') + '\n' + (extra || '');   // 关键词触发词条：回看最近 12 条（以前是 6 条，词条很容易因为刚好没提到而漏掉）
 }
 
 // ---- 词条：关键词触发（不填触发词 = 常驻） ----
