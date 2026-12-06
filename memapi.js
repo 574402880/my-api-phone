@@ -19,14 +19,14 @@
     function toast(m, ms) { try { uiAlert(m, ms || 2600); } catch (e) { try { alert(m); } catch (e2) { } } }
 
     function cfg() {
-        var sep = g('memApiMode', 'main') === 'sep', full = g('memFull', '1') !== '0';
+        var sep = g('memApiMode', 'main') === 'sep', full = g('memFull', '1') !== '0', retry = g('memRetry', '1') !== '0';
         var url = API_URL, key = API_KEY, model = API_MODEL;
         if (sep) {
             var u = normalizeChatUrl(String(g('memApiUrl', '')).trim()); if (!u.error && u.url) url = u.url;
             var k = cleanApiKey(String(g('memApiKey', '')).trim()).key; if (k) key = k;
             var m = String(g('memApiModel', '')).trim(); if (m) model = m;
         }
-        return { sep: sep, full: full, url: url, key: key, model: model };
+        return { sep: sep, full: full, retry: retry, url: url, key: key, model: model };
     }
     window.memCfg = cfg;
     window.memReady = function () { try { return !!cfg().key; } catch (e) { return !!API_KEY; } };
@@ -52,11 +52,11 @@
         if (!c.key) throw new Error(c.sep ? '请先填记忆总结接口的 Key（或留空 = 同聊天 Key，但聊天 Key 也是空的）' : '请先填入API Key');
         var msgs = messages.map(function (m) { return { role: m.role, content: m.content }; });
         if (c.full) { for (var i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') { msgs[i].content = String(msgs[i].content) + RULE; break; } }
-        var tries = (c.full && !(opts && opts.once)) ? 3 : 1, last;
+        var tries = (c.full && c.retry && !(opts && opts.once)) ? 3 : 1, last;   // memRetry 关掉 = 一次总结只调一次接口，失败就等下一轮
         for (var a = 0; a < tries; a++) {
             try {
                 var r = await once(c, msgs, temperature, c.full ? 4000 : 0), text = r.text;
-                for (var k = 0; c.full && r.cut && k < 2; k++) {    // 被长度截断：接着写，不让记忆断在半句
+                for (var k = 0; c.full && c.retry && r.cut && k < 2; k++) {    // 被长度截断：接着写，不让记忆断在半句
                     r = await once(c, msgs.concat([{ role: 'assistant', content: text }, { role: 'user', content: '你的上一段输出因为长度被截断了。请从断掉的地方原样接着写完，不要重复已经写过的内容，不要加任何解释。' }]), temperature, 4000);
                     text += r.text;
                 }
@@ -75,7 +75,7 @@
     // ---------- 设置面板 ----------
     function stat() {
         var el = $('memApiStat'); if (!el) return; var c = cfg();
-        el.textContent = '现在：' + (c.sep ? '单独接口 · ' + c.model : '和聊天用同一个接口 · ' + c.model) + ' ｜ 完整模式：' + (c.full ? '开' : '关');
+        el.textContent = '现在：' + (c.sep ? '单独接口 · ' + c.model : '和聊天用同一个接口 · ' + c.model) + ' ｜ 完整模式：' + (c.full ? '开' : '关') + ' ｜ 重试续写：' + (c.full && c.retry ? '开' : '关');
     }
     function inject() {
         try {
@@ -90,6 +90,8 @@
                 + '<p class="hint-line">只有「整理记忆」走这里（近期记忆册、长期记忆、记忆账本、剧场前情提要）；聊天本身还是用上面的聊天接口。适合拿一个便宜、上下文长、不容易漏事的模型专门做总结。</p></div>'
                 + '<div class="cell-item"><span>总结不缩水（完整模式）</span><input type="checkbox" id="memFull" class="ios-switch"></div>'
                 + '<p class="hint-line">开着：整理时读完整段聊天、不再把每句话截短，记忆条目的字数上限放宽，输出被截断会自动接着写，失败自动重试，并要求助手「逐段读完、不漏项」。代价是每次整理多花一点 token。关掉就回到原来的精简写法。</p>'
+                + '<div class="cell-item"><span>失败自动重试 / 截断自动续写</span><input type="checkbox" id="memRetry" class="ios-switch"></div>'
+                + '<p class="hint-line">开着：接口出错会自动重试（最多 3 次），输出被截断会自动续写（最多 2 次），记得更稳，但每次重试和续写接口都会各收一次费用。想让一次总结只收一次费用，就关掉；代价是偶尔失败时那一轮要等下次再补。</p>'
                 + '<div class="cell-item"><span id="memApiStat" style="font-size:12px;color:var(--text-sub)"></span><button id="memApiTest" class="btn-small" type="button">测试连接</button></div>'
                 + '<div id="memApiRes" class="hint-line" style="display:none;white-space:pre-wrap;word-break:break-all"></div>';
             anchor.parentNode.insertBefore(box, anchor.nextSibling);
@@ -100,11 +102,12 @@
                 var el = $(k); el.value = g(k, ''); el.onchange = function () { s(k, el.value.trim()); stat(); };
             });
             var fl = $('memFull'); fl.checked = g('memFull', '1') !== '0'; fl.onchange = function () { s('memFull', fl.checked ? '1' : '0'); stat(); };
+            var rt = $('memRetry'); rt.checked = g('memRetry', '1') !== '0'; rt.onchange = function () { s('memRetry', rt.checked ? '1' : '0'); stat(); };
             // 输入框里刚填的内容先存起来（手机上点按钮时 change 事件不一定先触发）
             function sync() {
                 s('memApiMode', mode.value);
                 ['memApiUrl', 'memApiKey', 'memApiModel'].forEach(function (k) { s(k, $(k).value.trim()); });
-                s('memFull', fl.checked ? '1' : '0'); stat();
+                s('memFull', fl.checked ? '1' : '0'); s('memRetry', rt.checked ? '1' : '0'); stat();
             }
             // 拉取模型用的地址和 Key：总结接口填了用总结接口的，没填就用聊天接口当前填的
             function creds() {

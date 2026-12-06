@@ -15,7 +15,8 @@
     const sget = (k, d) => { try { const v = store.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
     const sset = (k, v) => { try { store.setItem(k, v); } catch (e) {} };
     const on = (k) => sget(k, '1') !== '0';
-    const KINDS = ['约定', '承诺', '关系', '喜好', '个人', '经历', '心结', '事件'], EVERY = 8, MAXF = 120, DAY = 864e5;
+    const KINDS = ['约定', '承诺', '关系', '喜好', '个人', '经历', '心结', '事件'], MAXF = 120, DAY = 864e5;
+    const EVERY_N = () => { try { return Math.max(2, (window.XFloor ? XFloor.every() : 4) * 2); } catch (e) { return 8; } };   // 跟随「每多少楼整理一次」（1楼≈2条），不再固定每8条；设 3 楼就是约 6 条
     const MP = { q: '' }, busy = {}, failAt = {};
     const p2 = (n) => String(n).padStart(2, '0');
 
@@ -80,8 +81,8 @@
                 c = getChar(charId); if (!c) break; const H = c.chatHistory || [], first = !c.mem2;
                 let up = Math.min((c.mem2 && c.mem2.upTo) || 0, H.length); if (first) up = Math.max(0, H.length - 60);
                 const batch = []; let end = up;
-                for (let i = up; i < H.length && batch.length < 40; i++) { end = i + 1; const m = H[i]; if ((m.role === 'user' || m.role === 'assistant') && !m.recalled && !m.noMem) batch.push(m); }   // noMem：别的角色冒充我发的那条和对方的回复，不当成「我说过的话」整理进账本（它们已经另外以正确的口吻记进了双方的记忆）
-                if (!batch.length || (!force && batch.length < EVERY)) break;
+                for (let i = up; i < H.length && batch.length < Math.max(40, EVERY_N()); i++) { end = i + 1; const m = H[i]; if ((m.role === 'user' || m.role === 'assistant') && !m.recalled && !m.noMem) batch.push(m); }   // noMem：别的角色冒充我发的那条和对方的回复，不当成「我说过的话」整理进账本（它们已经另外以正确的口吻记进了双方的记忆）
+                if (!batch.length || (!force && batch.length < EVERY_N())) break;
                 const seed = first ? [(c.memory && c.memory.text) || '', (c.memory && c.memory.textOff) || ''].filter(Boolean).join('\n') : '';
                 const groups = c.memSync === false ? [['on', batch.filter((m) => !m.off)], ['off', batch.filter((m) => m.off)]].filter((g) => g[1].length) : [['both', batch]];
                 const res = [];
