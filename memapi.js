@@ -47,12 +47,12 @@
         return { text: t, cut: ch.finish_reason === 'length' };
     }
 
-    async function memCompletion(messages, temperature) {
+    async function memCompletion(messages, temperature, opts) {
         var c = cfg();
         if (!c.key) throw new Error(c.sep ? '请先填记忆总结接口的 Key（或留空 = 同聊天 Key，但聊天 Key 也是空的）' : '请先填入API Key');
         var msgs = messages.map(function (m) { return { role: m.role, content: m.content }; });
         if (c.full) { for (var i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') { msgs[i].content = String(msgs[i].content) + RULE; break; } }
-        var tries = c.full ? 3 : 1, last;
+        var tries = (c.full && !(opts && opts.once)) ? 3 : 1, last;
         for (var a = 0; a < tries; a++) {
             try {
                 var r = await once(c, msgs, temperature, c.full ? 4000 : 0), text = r.text;
@@ -86,10 +86,12 @@
                 + '<div class="cell-item"><span>总结接口地址</span><input id="memApiUrl" class="input-text" style="width:58%;margin:0" placeholder="留空=同聊天接口"></div>'
                 + '<div class="cell-item"><span>总结 Key</span><input id="memApiKey" type="password" class="input-text" style="width:58%;margin:0" placeholder="留空=同聊天 Key"></div>'
                 + '<div class="cell-item"><span>总结模型</span><input id="memApiModel" class="input-text" style="width:58%;margin:0" placeholder="留空=同聊天模型"></div>'
+                + '<div class="xmp-attach"><button type="button" class="btn-secondary xmp-pull" id="memApiPull">拉取模型（按用途 / 厂商分类，点选，不用自己复制）</button></div>'
                 + '<p class="hint-line">只有「整理记忆」走这里（近期记忆册、长期记忆、记忆账本、剧场前情提要）；聊天本身还是用上面的聊天接口。适合拿一个便宜、上下文长、不容易漏事的模型专门做总结。</p></div>'
                 + '<div class="cell-item"><span>总结不缩水（完整模式）</span><input type="checkbox" id="memFull" class="ios-switch"></div>'
                 + '<p class="hint-line">开着：整理时读完整段聊天、不再把每句话截短，记忆条目的字数上限放宽，输出被截断会自动接着写，失败自动重试，并要求助手「逐段读完、不漏项」。代价是每次整理多花一点 token。关掉就回到原来的精简写法。</p>'
-                + '<div class="cell-item"><span id="memApiStat" style="font-size:12px;color:var(--text-sub)"></span><button id="memApiTest" class="btn-small" type="button">测试</button></div>';
+                + '<div class="cell-item"><span id="memApiStat" style="font-size:12px;color:var(--text-sub)"></span><button id="memApiTest" class="btn-small" type="button">测试连接</button></div>'
+                + '<div id="memApiRes" class="hint-line" style="display:none;white-space:pre-wrap;word-break:break-all"></div>';
             anchor.parentNode.insertBefore(box, anchor.nextSibling);
             var mode = $('memApiMode'), sepBox = $('memApiSep');
             function paint() { sepBox.style.display = mode.value === 'sep' ? '' : 'none'; stat(); }
@@ -98,13 +100,55 @@
                 var el = $(k); el.value = g(k, ''); el.onchange = function () { s(k, el.value.trim()); stat(); };
             });
             var fl = $('memFull'); fl.checked = g('memFull', '1') !== '0'; fl.onchange = function () { s('memFull', fl.checked ? '1' : '0'); stat(); };
+            // 输入框里刚填的内容先存起来（手机上点按钮时 change 事件不一定先触发）
+            function sync() {
+                s('memApiMode', mode.value);
+                ['memApiUrl', 'memApiKey', 'memApiModel'].forEach(function (k) { s(k, $(k).value.trim()); });
+                s('memFull', fl.checked ? '1' : '0'); stat();
+            }
+            // 拉取模型用的地址和 Key：总结接口填了用总结接口的，没填就用聊天接口当前填的
+            function creds() {
+                var url = '', key = '';
+                try { var ur = normalizeChatUrl(($('inputApiUrl') && $('inputApiUrl').value) || API_URL); url = (!ur.error && ur.url) || API_URL; } catch (e) { url = API_URL; }
+                try { key = cleanApiKey(($('inputApiKey') && $('inputApiKey').value) || API_KEY).key || API_KEY; } catch (e) { key = API_KEY; }
+                var uv = $('memApiUrl').value.trim(), kv = $('memApiKey').value.trim();
+                if (uv) { try { var r = normalizeChatUrl(uv); if (!r.error && r.url) url = r.url; } catch (e) { } }
+                if (kv) { try { key = cleanApiKey(kv).key || key; } catch (e) { key = kv; } }
+                return { url: url, key: key };
+            }
+            $('memApiPull').onclick = function () {
+                sync();
+                if (!window.XSJ_MODELS || !XSJ_MODELS.open) { toast('模型选择面板没有加载出来，请直接手填模型名'); return; }
+                var c = creds(), inp = $('memApiModel');
+                if (!c.key) { toast('请先填好总结 Key（留空会用聊天 Key，但聊天 Key 也是空的）。', 3200); return; }
+                XSJ_MODELS.open({
+                    purpose: 'mem', title: '选择记忆总结模型', url: c.url, key: c.key, current: inp.value.trim(),
+                    onPick: function (id) { inp.value = id; s('memApiModel', id); stat(); toast('已选择：' + id + '，可以点「测试连接」试试', 2600); }
+                });
+            };
+            // 测试：不是只 ping 一下，而是拿一小段假聊天真的做一次总结，把结果摆出来，能直接看这个模型整理得好不好
+            var SAMPLE = [['我', '我下周六要去面试，有点紧张，是我第一次面试设计岗'], ['小夏', '怕什么呀，你作品集不是都准备好了吗，我帮你看过的'], ['我', '嗯，你上次说那个配色很好看，我就都保留了。对了我不吃香菜，你记一下'], ['小夏', '记住啦，不吃香菜。那你面试完请我喝奶茶，说好了哦'], ['我', '好！说好了，面试完第一时间请你']];
             $('memApiTest').onclick = async function () {
-                var b = $('memApiTest'); if (b.disabled) return; b.disabled = true; var t0 = Date.now(), c = cfg();
+                var b = $('memApiTest'), res = $('memApiRes'); if (b.disabled) return;
+                sync(); var c = cfg(), t0 = Date.now(), tm;
+                b.disabled = true; b.textContent = '测试中…'; res.style.display = '';
+                res.textContent = '正在测试：' + (c.sep ? '单独的记忆总结接口' : '聊天接口') + ' · ' + c.model + ' …';
                 try {
-                    var out = await memCompletion([{ role: 'system', content: '你是测试助手。' }, { role: 'user', content: '请只回复两个字：收到' }], 0);
-                    toast('通了 ✓ ' + c.model + '（' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒）回复：' + String(out).slice(0, 20), 3200);
-                } catch (e) { toast('没通：' + String((e && e.message) || e).slice(0, 160), 4200); }
-                b.disabled = false;
+                    var chat = SAMPLE.map(function (x) { return x[0] + '：' + x[1]; }).join('\n');
+                    var out = await Promise.race([
+                        memCompletion([{ role: 'system', content: '你是对话记忆整理助手，只输出整理结果本身，不要解释。' }, { role: 'user', content: '下面是「我」和小夏的一段聊天记录。请整理成一条「近期记忆」：第三人称，写清发生了什么事、约定与承诺、我透露的个人信息与喜好。\n\n聊天记录：\n' + chat }], 0.4, { once: true }),
+                        new Promise(function (_, rj) { tm = setTimeout(function () { rj(new Error('等了 45 秒还没有回应：接口太慢，或者地址不通')); }, 45000); })
+                    ]);
+                    clearTimeout(tm); out = String(out).replace(/\s+/g, ' ').trim();
+                    var sec = ((Date.now() - t0) / 1000).toFixed(1), good = /面试/.test(out) && /(香菜)/.test(out) && /奶茶/.test(out);
+                    res.textContent = (good ? '✓ 能用' : '⚠ 通了，但样例总结漏了几件事（面试 / 不吃香菜 / 请奶茶），这个模型整理得可能不够全，可以换一个再试')
+                        + '\n测的是：' + (c.sep ? '单独接口' : '聊天接口') + ' · ' + c.model + ' · 耗时 ' + sec + ' 秒'
+                        + '\n样例总结：' + out.slice(0, 200) + (out.length > 200 ? '…' : '');
+                } catch (e) {
+                    clearTimeout(tm);
+                    res.textContent = '✗ 没通：' + String((e && e.message) || e).slice(0, 220) + '\n测的是：' + (c.sep ? '单独接口' : '聊天接口') + ' · ' + c.model + '\n可以先点「拉取模型」确认地址和 Key 能连上，再从列表里选模型名。';
+                }
+                clearTimeout(tm); b.disabled = false; b.textContent = '测试连接';
             };
             paint();
         } catch (e) { }
