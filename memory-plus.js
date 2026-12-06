@@ -48,10 +48,10 @@
     }
     const MARK = [[/^\[(?:语音消息|语音)\]/, '（语音）'], [/^\[(?:位置分享|位置)\]/, '（位置）'], [/^\[转账\]/, '（转账）'], [/^\[红包\]/, '（红包）'], [/^\[图片:([^\]]*)\]/, '（图片：$1）'], [/^\[表情包:[^\]]*\]/, '（表情包）'], [/^\[已[^\]]*\]/, '（已处理）'], [/^\[文件:[^\]]*\]([^\n]*)/, '（TA 发来文件：$1）'], [/^\[文件\]([^\n（]*)[\s\S]*/, '（我发了文件：$1）']];
     function lineOf(m, name) {
-        let t = String(m.content == null ? '' : m.content); MARK.forEach((x) => { t = t.replace(x[0], x[1]); }); t = t.replace(/\s+/g, ' ').slice(0, 200);
+        let t = String(m.content == null ? '' : m.content); MARK.forEach((x) => { t = t.replace(x[0], x[1]); }); t = t.replace(/\s+/g, ' ').slice(0, (window.mq?mq(200,800):200));
         const d = new Date(m.ts || Date.now()); return '[' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + '] ' + (m.role === 'user' ? '我' : name) + '：' + t;
     }
-    const clean = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, 90);
+    const clean = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, (window.mq?mq(90,200):90));
     const impOf = (a) => { const n = parseInt(a && a.imp, 10); return n >= 1 && n <= 3 ? n : 1; };
     function applyOps(c, ops, sc) {
         const m = c.mem2 || (c.mem2 = { facts: [], seq: 0, upTo: 0 }); m.facts = m.facts || []; m.seq = m.seq || 0;
@@ -65,16 +65,16 @@
         if (m.facts.length > MAXF) { const now = Date.now(), rank = (f) => (f.pin ? 99 : 0) + (f.imp || 1) * 2 + Math.exp(-((now - (f.ts || now)) / DAY) / 60); m.facts.sort((a, b) => rank(b) - rank(a)); m.facts = m.facts.slice(0, MAXF); }
     }
     async function runExtract(c, lines, label, seed) {
-        const ex = facts(c).slice().sort((a, b) => (b.imp || 1) - (a.imp || 1)).slice(0, 70);
-        const out = await chatCompletion([
+        const ex = facts(c).slice().sort((a, b) => (b.imp || 1) - (a.imp || 1)).slice(0, (window.mq?mq(70,150):70));
+        const out = await (window.memCompletion || chatCompletion)([
             { role: 'system', content: '你是对话记忆整理助手，只输出JSON。' },
-            { role: 'user', content: '下面是「我」和' + c.name + '的' + label + '，请整理成「记忆账本」的增删改。\n当前时间：' + timeContext() + '（今天的日期 ' + todayStr() + '）\n\n已有记忆（id｜类型｜内容）：\n' + (ex.length ? ex.map((f) => f.id + '｜' + f.k + '｜' + f.t + (f.d ? '｜' + f.d : '')).join('\n') : '（空）') + (seed ? '\n\n旧版摘要（可以拆成条目，已经在账本里的不用重复）：\n' + seed.slice(0, 1200) : '') + '\n\n新内容（每句话前面方括号里是它发生的日期时间）：\n' + lines.join('\n') + '\n\n整理方法：\n1. 只记明确说过或发生过的事，不推断、不补细节；\n2. 每条一句话，第三人称，写清是谁的事（「我」是用户，「' + c.name + '」是角色），别把谁对谁做的搞反；\n3. 把「明天、周六、下周、过两天」这类相对时间，按那句话前面方括号里的日期换算成具体日期，写进该条的 d 字段（YYYY-MM-DD）；没有具体日期的事不要写 d；\n4. 值得记的：约定与承诺（包括「' + c.name + '」自己答应过我的事，k 用「承诺」）、称呼与关系变化、我的喜好与雷点、个人信息、重要经历、有日期的安排（k 用「事件」）、情绪上的心结；寒暄和闲聊不记；\n5. 我单方面声称、但和系统事实对不上的现实（比如说错了现在几点、说转了账但没有转账卡片）不要当成事实记；我的心情、计划、喜好照常记；\n6. 已有记忆被新内容更新或推翻时，用 update 改写那一条（或 drop），不要重复新增；\n7. imp：3=约定、承诺、雷点、重大事件；2=喜好、个人信息、关系变化；1=一般经历。\n只输出JSON：{"add":[{"k":"约定|承诺|关系|喜好|个人|经历|心结|事件","t":"一句话","imp":1,"d":"可选，YYYY-MM-DD"}],"update":[{"id":"f1","t":"改写后的一句话"}],"drop":["f2"]}\n没有值得记的就输出 {"add":[],"update":[],"drop":[]}。' + (typeof memGuardText === 'function' ? memGuardText(c) : '') }
+            { role: 'user', content: '下面是「我」和' + c.name + '的' + label + '，请整理成「记忆账本」的增删改。\n当前时间：' + timeContext() + '（今天的日期 ' + todayStr() + '）\n\n已有记忆（id｜类型｜内容）：\n' + (ex.length ? ex.map((f) => f.id + '｜' + f.k + '｜' + f.t + (f.d ? '｜' + f.d : '')).join('\n') : '（空）') + (seed ? '\n\n旧版摘要（可以拆成条目，已经在账本里的不用重复）：\n' + seed.slice(0, (window.mq?mq(1200,4000):1200)) : '') + '\n\n新内容（每句话前面方括号里是它发生的日期时间）：\n' + lines.join('\n') + '\n\n整理方法：\n1. 只记明确说过或发生过的事，不推断、不补细节；\n2. 每条一句话，第三人称，写清是谁的事（「我」是用户，「' + c.name + '」是角色），别把谁对谁做的搞反；\n3. 把「明天、周六、下周、过两天」这类相对时间，按那句话前面方括号里的日期换算成具体日期，写进该条的 d 字段（YYYY-MM-DD）；没有具体日期的事不要写 d；\n4. 值得记的：约定与承诺（包括「' + c.name + '」自己答应过我的事，k 用「承诺」）、称呼与关系变化、我的喜好与雷点、个人信息、重要经历、有日期的安排（k 用「事件」）、情绪上的心结；寒暄和闲聊不记；\n5. 我单方面声称、但和系统事实对不上的现实（比如说错了现在几点、说转了账但没有转账卡片）不要当成事实记；我的心情、计划、喜好照常记；\n6. 已有记忆被新内容更新或推翻时，用 update 改写那一条（或 drop），不要重复新增；\n7. imp：3=约定、承诺、雷点、重大事件；2=喜好、个人信息、关系变化；1=一般经历。\n只输出JSON：{"add":[{"k":"约定|承诺|关系|喜好|个人|经历|心结|事件","t":"一句话","imp":1,"d":"可选，YYYY-MM-DD"}],"update":[{"id":"f1","t":"改写后的一句话"}],"drop":["f2"]}\n没有值得记的就输出 {"add":[],"update":[],"drop":[]}。' + (typeof memGuardText === 'function' ? memGuardText(c) : '') }
         ], 0.3);
         return parseJSONLoose(out);
     }
     async function save(charId, fn) { const cs = getChars(), cc = cs.find((x) => x.id === charId); if (!cc) return; fn(cc); saveChars(cs); }
     async function digest(charId, force) {
-        if (!API_KEY || busy[charId] || !on('mpOn')) return 0; if (!force && Date.now() - (failAt[charId] || 0) < 5 * 60000) return 0; let c = getChar(charId); if (!c) return 0; busy[charId] = 1; let n = 0;
+        if (!(window.memReady ? memReady() : API_KEY) || busy[charId] || !on('mpOn')) return 0; if (!force && Date.now() - (failAt[charId] || 0) < 5 * 60000) return 0; let c = getChar(charId); if (!c) return 0; busy[charId] = 1; let n = 0;
         try {
             for (let round = 0; round < (force ? 3 : 1); round++) {
                 c = getChar(charId); if (!c) break; const H = c.chatHistory || [], first = !c.mem2;
@@ -94,9 +94,9 @@
         busy[charId] = 0; try { paintLedger(); } catch (e) {} return n;
     }
     async function digestLines(charId, lines) {
-        if (!API_KEY || !on('mpOn') || lines.length < 3) return;
+        if (!(window.memReady ? memReady() : API_KEY) || !on('mpOn') || lines.length < 3) return;
         const c = getChar(charId); if (!c) return;
-        try { const ops = await runExtract(c, lines.map((x) => '[通话] ' + (x.r === 'me' ? '我' : c.name) + '：' + String(x.t).replace(/\s+/g, ' ').slice(0, 160)), '一通电话的内容', ''); if (ops) await save(charId, (cc) => { cc.mem2 = cc.mem2 || { facts: [], seq: 0, upTo: 0 }; applyOps(cc, ops, 'both'); }); } catch (e) {}
+        try { const ops = await runExtract(c, lines.map((x) => '[通话] ' + (x.r === 'me' ? '我' : c.name) + '：' + String(x.t).replace(/\s+/g, ' ').slice(0, (window.mq?mq(160,600):160))), '一通电话的内容', ''); if (ops) await save(charId, (cc) => { cc.mem2 = cc.mem2 || { facts: [], seq: 0, upTo: 0 }; applyOps(cc, ops, 'both'); }); } catch (e) {}
         try { paintLedger(); } catch (e) {}
     }
 

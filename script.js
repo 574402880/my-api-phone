@@ -1821,7 +1821,7 @@ on('msgRegenBtn', 'click', () => {
 
 // ---- 长期记忆：聊得够长，就把更早的内容整理成摘要 ----
 async function maybeSummarize(charId) {
-    if (!API_KEY || summarizing[charId]) return;
+    if (!(window.memReady ? memReady() : API_KEY) || summarizing[charId]) return;
     const c = getChar(charId); if (!c) return;
     const hist = c.chatHistory || [], len = hist.length;
     const mem = c.memory || { text: '', upTo: 0 };
@@ -1830,12 +1830,12 @@ async function maybeSummarize(charId) {
     summarizing[charId] = true;
     try {
         const chunk = hist.slice(upTo, target).filter(m => m.role === 'user' || m.role === 'assistant').map(m => (m.role === 'user' ? '我' : c.name) + '：' + String(m.content)).join('\n');
-        const text = await chatCompletion([
+        const text = await (window.memCompletion || chatCompletion)([
             { role: 'system', content: '你是对话记忆整理助手。' },
-            { role: 'user', content: '已有的长期记忆：\n' + (mem.text || '（无）') + '\n\n新的聊天记录：\n' + chunk + '\n\n请把已有记忆和新聊天里值得长期记住的内容合并成一份新的记忆，用第三人称简洁记录：重要事件、我们之间的约定与关系变化、我透露的个人信息和喜好、TA的承诺与情绪变化。不超过400字，直接输出记忆内容，不要加标题。' + memGuardText(c) }
+            { role: 'user', content: '已有的长期记忆：\n' + (mem.text || '（无）') + '\n\n新的聊天记录：\n' + chunk + '\n\n请把已有记忆和新聊天里值得长期记住的内容合并成一份新的记忆，用第三人称简洁记录：重要事件、我们之间的约定与关系变化、我透露的个人信息和喜好、TA的承诺与情绪变化。' + (window.mq?mq('不超过400字','不超过800字，重要的事宁可多写也别漏'):'不超过400字') + '，直接输出记忆内容，不要加标题。' + memGuardText(c) }
         ], 0.5);
         const chars = getChars(), cc = chars.find(x => x.id === charId);
-        if (cc && String(text).trim()) { cc.memory = { text: String(text).trim().slice(0, 800), upTo: target, ts: Date.now() }; saveChars(chars); }
+        if (cc && String(text).trim()) { cc.memory = { text: String(text).trim().slice(0, (window.mq?mq(800,1600):800)), upTo: target, ts: Date.now() }; saveChars(chars); }
     } catch (e) {}
     summarizing[charId] = false;
 }

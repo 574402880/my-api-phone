@@ -151,7 +151,7 @@
         const auto = () => sget('xmAuto', '1') !== '0';
         const every = () => (window.XFloor ? XFloor.every() : 4);   // v162：按「楼」算（一楼 = 你说一轮 + TA 回一轮）
         const book = (c) => { const b = c.memBook || {}; return { items: Array.isArray(b.items) ? b.items : [], pin: String(b.pin || ''), up: b.up == null ? ((c.memory && c.memory.upTo) || 0) : b.up }; };
-        const plain = (m) => String(m.content == null ? '' : m.content).replace(/^\[(?:语音消息|语音)\]/, '（语音）').replace(/^\[图片:[^\]]*\]/, '（图片）').replace(/^\[表情包:[^\]]*\]/, '（表情包）').replace(/\s+/g, ' ').slice(0, 160);
+        const plain = (m) => String(m.content == null ? '' : m.content).replace(/^\[(?:语音消息|语音)\]/, '（语音）').replace(/^\[图片:[^\]]*\]/, '（图片）').replace(/^\[表情包:[^\]]*\]/, '（表情包）').replace(/\s+/g, ' ').slice(0, (window.mq?mq(160,1200):160));
         const FOLD_AT = 14, FOLD_N = 8;
 
         // 写进每次聊天的提示词（短、有上限，不会越积越长把聊天拖慢）
@@ -178,14 +178,14 @@
             const first = slice[0], last = slice[slice.length - 1];
             const range = first.ts && last.ts ? fmt(first.ts) + (new Date(first.ts).toDateString() === new Date(last.ts).toDateString() ? '–' + pad(new Date(last.ts).getHours()) + ':' + pad(new Date(last.ts).getMinutes()) : ' 至 ' + fmt(last.ts)) : '';
             let chunk = slice.map((m) => (m.role === 'user' ? '我' : c.name) + '：' + plain(m)).join('\n');
-            if (chunk.length > 3600) chunk = chunk.slice(0, 3600);
-            const out = await chatCompletion([
+            { const cap = (window.mq?mq(3600,16000):3600); if (chunk.length > cap) chunk = chunk.slice(0, cap); }
+            const out = await (window.memCompletion || chatCompletion)([
                 { role: 'system', content: '你是对话记忆整理助手，只输出整理结果本身，不要解释。' },
-                { role: 'user', content: '下面是「我」和' + c.name + '的一段' + (md === 'off' ? '线下面对面相处（小说式叙述）的记录' : md === 'on' ? '线上手机聊天记录' : '聊天记录') + (range ? '（' + range + '）' : '') + '。请整理成一条「近期记忆」：第三人称，100字以内，只记以后值得想起来的内容——发生了什么事、约定与承诺、情绪和关系的变化、我透露的个人信息与喜好、' + c.name + '说过的重要的话。寒暄闲聊不要记。如果这段几乎没有值得记的内容，只输出一个字：无' + (window.memGuardText ? memGuardText(c) : '') + '\n\n聊天记录：\n' + chunk }
+                { role: 'user', content: '下面是「我」和' + c.name + '的一段' + (md === 'off' ? '线下面对面相处（小说式叙述）的记录' : md === 'on' ? '线上手机聊天记录' : '聊天记录') + (range ? '（' + range + '）' : '') + '。请整理成一条「近期记忆」：第三人称，' + (window.mq?mq('100字以内','200字以内，信息写全：谁、什么时候、做了什么、说了什么、结果如何'):'100字以内') + '，只记以后值得想起来的内容——发生了什么事、约定与承诺、情绪和关系的变化、我透露的个人信息与喜好、' + c.name + '说过的重要的话。寒暄闲聊不要记。如果这段几乎没有值得记的内容，只输出一个字：无' + (window.memGuardText ? memGuardText(c) : '') + '\n\n聊天记录：\n' + chunk }
             ], 0.4);
             let t = String(out || '').replace(/^[\s\S]*?近期记忆[:：]\s*/, '').replace(/\s+/g, ' ').trim();
             if (!t || /^无[。.!！]?$/.test(t)) return { range: range, text: '' };
-            return { range: range, text: t.slice(0, 140) };
+            return { range: range, text: t.slice(0, (window.mq?mq(140,400):140)) };
         }
 
         async function fold(charId) {   // 记忆册太长了：把最老的几条并进「长期记忆」
@@ -195,18 +195,18 @@
             const old = pool.slice(0, FOLD_N); if (old.length < 4) return;
             let text = '';
             try {
-                text = String(await chatCompletion([
+                text = String(await (window.memCompletion || chatCompletion)([
                     { role: 'system', content: '你是对话记忆整理助手，只输出整理结果本身。' },
-                    { role: 'user', content: '已有的长期记忆：\n' + ((c.memory && c.memory[field]) || '（无）') + '\n\n要并进去的较早的记忆：\n' + old.map((x) => '- ' + (x.range || fmt(x.ts)) + '：' + x.text).join('\n') + '\n\n请合并成一份新的长期记忆：第三人称，条理清楚，保留重要事件、约定与承诺、关系变化、我的个人信息和喜好，去重，不超过900字。只输出记忆内容。如果已有的长期记忆里有和角色设定冲突的身份 / 职业说法（例如设定是大学生却写成上班），把它改回设定，不要保留。' + (window.memGuardText ? memGuardText(c) : '') }
+                    { role: 'user', content: '已有的长期记忆：\n' + ((c.memory && c.memory[field]) || '（无）') + '\n\n要并进去的较早的记忆：\n' + old.map((x) => '- ' + (x.range || fmt(x.ts)) + '：' + x.text).join('\n') + '\n\n请合并成一份新的长期记忆：第三人称，条理清楚，保留重要事件、约定与承诺、关系变化、我的个人信息和喜好，去重，' + (window.mq?mq('不超过900字','不超过1800字，不要为了压缩丢掉已有的细节'):'不超过900字') + '。只输出记忆内容。如果已有的长期记忆里有和角色设定冲突的身份 / 职业说法（例如设定是大学生却写成上班），把它改回设定，不要保留。' + (window.memGuardText ? memGuardText(c) : '') }
                 ], 0.4) || '').trim();
             } catch (e) { text = ''; }
             if (!text) return;
             const ids = old.map((x) => x.id);
-            await save(charId, (bb, cc) => { bb.items = bb.items.filter((x) => ids.indexOf(x.id) < 0); const o = {}; o[field] = text.slice(0, 1600); cc.memory = Object.assign({}, cc.memory || {}, o, { ts: Date.now() }); });
+            await save(charId, (bb, cc) => { bb.items = bb.items.filter((x) => ids.indexOf(x.id) < 0); const o = {}; o[field] = text.slice(0, (window.mq?mq(1600,3200):1600)); cc.memory = Object.assign({}, cc.memory || {}, o, { ts: Date.now() }); });
         }
 
         async function summarize(charId, force) {
-            if (!API_KEY || busy[charId]) return 0;
+            if (!(window.memReady ? memReady() : API_KEY) || busy[charId]) return 0;
             let c = getChar(charId); if (!c) return 0;
             busy[charId] = true; let made = 0;
             try {
@@ -268,7 +268,7 @@
             $('xmEvery').onchange = (e) => { store.setItem('xmEvF', e.target.value); renderPanel(); try { if (window.XFloor) XFloor.render(); } catch (er) { } };
             $('xmKeep').onchange = (e) => { store.setItem('xmKeepF', e.target.value); renderPanel(); try { if (window.XFloor) XFloor.render(); } catch (er) { } };
             $('xmPin').addEventListener('change', async () => { const id = currentChatCharId; if (!id) return; await save(id, (bb) => { bb.pin = $('xmPin').value.trim().slice(0, 500); }); });
-            $('xmNow').onclick = async () => { const id = currentChatCharId; if (!id) return; if (!API_KEY) { uiAlert('请先在设置里填 API Key'); return; } $('xmNow').disabled = true; $('xmStat').textContent = '正在整理…'; const n = await summarize(id, true); $('xmNow').disabled = false; renderPanel(); uiAlert(n ? '整理好了，新增 ' + n + ' 条' : '没有需要整理的新内容', 1800); };
+            $('xmNow').onclick = async () => { const id = currentChatCharId; if (!id) return; if (!(window.memReady ? memReady() : API_KEY)) { uiAlert('请先在设置里填 API Key'); return; } $('xmNow').disabled = true; $('xmStat').textContent = '正在整理…'; const n = await summarize(id, true); $('xmNow').disabled = false; renderPanel(); uiAlert(n ? '整理好了，新增 ' + n + ' 条' : '没有需要整理的新内容', 1800); };
             $('xmAdd').onclick = async () => { const id = currentChatCharId; if (!id) return; const t = await uiPrompt('写一条你希望 TA 记住的事：'); if (!t || !String(t).trim()) return; await save(id, (bb) => { bb.items.push({ id: 'mb' + Date.now().toString(36), ts: Date.now(), range: fmt(Date.now()), text: String(t).trim().slice(0, 600), star: true }); }); renderPanel(); };
             $('xmList').addEventListener('click', async (e) => {
                 const btn = e.target.closest('button[data-a]'); if (!btn) return; const row = btn.closest('.xm-item'), id = currentChatCharId, mid = row && row.dataset.id; if (!id || !mid) return;

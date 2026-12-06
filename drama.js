@@ -447,8 +447,8 @@
     async function summarizeInto(s, slice) {
         const c = getChar(s.charId); if (!c || !slice.length) return;
         const me = myName(c), txt = slice.filter((t) => t.role !== 'note').map((t) => (t.role === 'user' ? me : t.role === 'brk' ? '【转场】' : s.charName) + '：' + t.text).join('\n').slice(-7000);
-        const raw = await chatCompletion([{ role: 'system', content: '你是剧情记录员。把「已有提要」和「新的片段」合并成一份新的「前情提要」：第三人称，按时间顺序，保留地点、时间、关键对话要点、情绪变化、承诺/约定/伏笔和重要细节，不评价、不加戏。控制在 350 字以内，只输出提要正文。' }, { role: 'user', content: (s.summary ? '【已有提要】\n' + s.summary + '\n\n' : '') + '【新的片段】\n' + txt }], 0.4);
-        const t = String(raw || '').trim(); if (t) s.summary = t.slice(0, 900);
+        const raw = await (window.memCompletion || chatCompletion)([{ role: 'system', content: '你是剧情记录员。把「已有提要」和「新的片段」合并成一份新的「前情提要」：第三人称，按时间顺序，保留地点、时间、关键对话要点、情绪变化、承诺/约定/伏笔和重要细节，不评价、不加戏。控制在 ' + (window.mq?mq('350 字','700 字'):'350 字') + '以内，只输出提要正文。' }, { role: 'user', content: (s.summary ? '【已有提要】\n' + s.summary + '\n\n' : '') + '【新的片段】\n' + txt }], 0.4);
+        const t = String(raw || '').trim(); if (t) s.summary = t.slice(0, (window.mq?mq(900,1800):900));
     }
     async function maybeSummarize(s) {
         if (!cfg.autoSum || s.sumBusy) return; const keep = Math.max(6, cfg.keep | 0), from = s.sumUpTo || 0;
@@ -476,7 +476,7 @@
         try {
             const c = getChar(s.charId), me = myName(c);
             const txt = seg.map((t) => (t.role === 'user' ? me : s.charName) + '：' + t.text).join('\n').slice(-7000);
-            const raw = await chatCompletion([{ role: 'system', content: '你是剧情记录员。为下面这一章起一个 10 字以内的章节标题，再写 120 字以内的小结（第三人称，按时间顺序，保留关键对话要点、情绪变化与约定）。严格按格式输出：第一行只写标题，空一行，然后是小结。不要别的话。' }, { role: 'user', content: txt }], 0.5);
+            const raw = await (window.memCompletion || chatCompletion)([{ role: 'system', content: '你是剧情记录员。为下面这一章起一个 10 字以内的章节标题，再写 ' + (window.mq?mq('120 字','250 字'):'120 字') + '以内的小结（第三人称，按时间顺序，保留关键对话要点、情绪变化与约定）。严格按格式输出：第一行只写标题，空一行，然后是小结。不要别的话。' }, { role: 'user', content: txt }], 0.5);
             if (my !== token) return;
             const lines = String(raw || '').trim().split('\n'), title = (lines.shift() || '').replace(/^[#\s《「]+|[》」\s]+$/g, '').replace(/^标题[:：]\s*/, '').slice(0, 14) || '无题', sum = lines.join('\n').replace(/^小结[:：]\s*/, '').trim().slice(0, 300);
             const n = s.chapters.length + 1; s.chapters.push({ id: uid('c'), title, summary: sum, from: s.chStart || 0, to: s.turns.length, ts: Date.now() });
