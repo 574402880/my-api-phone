@@ -258,14 +258,15 @@
             box.innerHTML = '<p class="section-title">永远记住（钉住的记忆）</p><textarea id="xmPin" class="input-textarea" style="min-height:64px" maxlength="500" placeholder="你特意要 TA 记住的事，每次聊天都会带上。例如：我对花生过敏；我们的纪念日是 3 月 14 日；叫我小满。"></textarea>'
                 + '<p class="section-title">近期记忆册（自动总结）</p><div class="cell-group">'
                 + '<div class="cell-item"><span>自动总结近期聊天</span><input type="checkbox" id="xmAuto" class="ios-switch"></div>'
-                + '<div class="cell-item"><span>每新增多少楼整理一次</span><select id="xmEvery" class="input-text" style="width:auto;margin:0"><option value="2">2 楼</option><option value="3">3 楼</option><option value="4">4 楼</option><option value="6">6 楼</option><option value="8">8 楼</option><option value="12">12 楼</option><option value="20">20 楼</option></select></div>'
+                + '<div class="cell-item"><span>每新增多少楼整理一次</span><div style="display:flex;align-items:center;gap:4px"><input type="number" id="xmEvery" class="input-text" style="width:60px;margin:0;text-align:center" min="1" max="60" step="1" inputmode="numeric"><span style="font-size:13px;color:var(--text-sub)">楼</span></div></div>'
                 + '<div class="cell-item"><span>最近多少楼保留原话</span><select id="xmKeep" class="input-text" style="width:auto;margin:0"><option value="3">3 楼</option><option value="4">4 楼</option><option value="6">6 楼</option><option value="8">8 楼</option><option value="12">12 楼</option></select></div></div>'
                 + '<div id="xmList"></div><p id="xmStat" class="hint-line"></p>'
                 + '<button id="xmNow" class="btn-small">立即整理一次</button><button id="xmAdd" class="btn-small">手动加一条</button>'
                 + '<p class="hint-line">分三层：最近几楼的原话（短期，留多少楼可以在上面设置）→ 记忆册里一条条的小结（近期，最多 14 条）→ 更早的会自动并进上面的「长期记忆」。★ 钉住的小结不会被并走。</p>';
             anchor.insertAdjacentElement('afterend', box);
             $('xmAuto').onchange = (e) => store.setItem('xmAuto', e.target.checked ? '1' : '0');
-            $('xmEvery').onchange = (e) => { store.setItem('xmEvF', e.target.value); renderPanel(); try { if (window.XFloor) XFloor.render(); } catch (er) { } };
+            $('xmEvery').onchange = (e) => { const v = Math.max(1, Math.min(60, parseInt(e.target.value, 10) || 4)); e.target.value = String(v); store.setItem('xmEvF', String(v)); renderPanel(); try { if (window.XFloor) XFloor.render(); } catch (er) { } };
+            $('xmEvery').onblur = (e) => { const v = Math.max(1, Math.min(60, parseInt(e.target.value, 10) || 4)); if (String(v) !== e.target.value) { e.target.value = String(v); store.setItem('xmEvF', String(v)); try { if (window.XFloor) XFloor.render(); } catch (er) { } } };
             $('xmKeep').onchange = (e) => { store.setItem('xmKeepF', e.target.value); renderPanel(); try { if (window.XFloor) XFloor.render(); } catch (er) { } };
             $('xmPin').addEventListener('change', async () => { const id = currentChatCharId; if (!id) return; await save(id, (bb) => { bb.pin = $('xmPin').value.trim().slice(0, 500); }); });
             $('xmNow').onclick = async () => { const id = currentChatCharId; if (!id) return; if (!(window.memReady ? memReady() : API_KEY)) { uiAlert('请先在设置里填 API Key'); return; } $('xmNow').disabled = true; $('xmStat').textContent = '正在整理…'; const n = await summarize(id, true); $('xmNow').disabled = false; renderPanel(); uiAlert(n ? '整理好了，新增 ' + n + ' 条' : '没有需要整理的新内容', 1800); };

@@ -189,7 +189,7 @@
 
     // ================= 界面：记忆账本 =================
     let ledgerChar = null;
-    function paintLedger() { const box = $('mpBox'); if (box && ledgerChar) renderLedger(box); }
+    function paintLedger() { const box = $('mpBox'); if (!box || !ledgerChar) return; const sb = $('stgB'), st = sb ? sb.scrollTop : 0; renderLedger(box); if (sb) sb.scrollTop = st; }
     function renderLedger(b) {
         const c = getChar(ledgerChar); if (!c) { b.innerHTML = '<div class="stg-empty">没有这个角色</div>'; return; }
         const L = facts(c).slice().sort((x, y) => (y.pin ? 1 : 0) - (x.pin ? 1 : 0) || (y.ts || 0) - (x.ts || 0));
